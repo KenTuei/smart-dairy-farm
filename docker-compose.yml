@@ -1,0 +1,23 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: smart-dairy-farm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: smart_dairy_farm
+      POSTGRES_USER: dairy_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Africa/Nairobi
+    ports:
+      - "5434:5432"
+    volumes:
+      - dairy_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dairy_admin -d smart_dairy_farm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  dairy_postgres_data:

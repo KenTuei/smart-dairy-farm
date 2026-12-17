@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FarmRole {
+  OWNER
+  ADMIN
+  MANAGER
+  VETERINARIAN
+  WORKER
+  VIEWER
+}
+
+enum AnimalSex {
+  FEMALE
+  MALE
+}
+
+enum AnimalStatus {
+  ACTIVE
+  SOLD
+  DECEASED
+  TRANSFERRED
+  MISSING
+  CULLED
+}
+
+enum AnimalSource {
+  BORN_ON_FARM
+  PURCHASED
+  TRANSFERRED_IN
+  OTHER
+}
+
+enum IdentifierType {
+  EAR_TAG
+  RFID
+  TATTOO
+  BRAND
+  OTHER
+}
+
+enum ParentRelationshipType {
+  DAM
+  SIRE
+}
+
+enum ImportFileType {
+  XLSX
+  CSV
+}
+
+enum ImportStatus {
+  PENDING
+  VALIDATING
+  READY
+  IMPORTING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ImportRowStatus {
+  PENDING
+  VALID
+  INVALID
+  IMPORTED
+  SKIPPED
+}
+
+model Farm {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  timezone  String   @default("Africa/Nairobi")
+  country   String   @default("Kenya")
+  county    String?
+  location  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships   UserFarmMembership[]
+  breeds        Breed[]
+  animals       Animal[]
+  identifiers   AnimalIdentifier[]
+  importBatches ImportBatch[]
+  auditLogs     AuditLog[]
+
+  @@map("farms")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  fullName     String
+  email        String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships            UserFarmMembership[]
+  uploadedImportBatches  ImportBatch[]        @relation("ImportUploader")
+  confirmedImportBatches ImportBatch[]        @relation("ImportConfirmer")
+  auditLogs              AuditLog[]           @relation("AuditActor")
+
+  @@map("users")
+}
+
+model UserFarmMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  farmId    String   @db.Uuid
+  role      FarmRole @default(WORKER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  farm Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, farmId])
+  @@index([farmId, role])
+  @@map("user_farm_memberships")
+}
+
+model Breed {
+  id          String   @id @default(uuid()) @db.Uuid
+  farmId      String   @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  farm    Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  animals Animal[]
+
+  @@unique([farmId, name])
+  @@index([farmId, isActive])
+  @@map("breeds")
+}
+
+model Animal {
+  id           String       @id @default(uuid()) @db.Uuid
+  farmId       String       @db.Uuid
+  breedId      String?      @db.Uuid
+  animalCode   String
+  name         String?
+  sex          AnimalSex
+  dateOfBirth  DateTime?    @db.Date
+  dateAcquired DateTime?    @db.Date
+  source       AnimalSource @default(OTHER)
+  status       AnimalStatus @default(ACTIVE)
+  color        String?
+  notes        String?
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  farm                Farm                  @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  breed               Breed?                @relation(fields: [breedId], references: [id], onDelete: SetNull)
+  identifiers         AnimalIdentifier[]
+  photos              AnimalPhoto[]
+  parentRelationships AnimalRelationship[]  @relation("AnimalOffspring")
+  childRelationships  AnimalRelationship[]  @relation("AnimalParent")
+  statusHistory       AnimalStatusHistory[]
+  importRows          ImportRow[]
+
+  @@unique([farmId, animalCode])
+  @@index([farmId, status])
+  @@index([farmId, sex])
+  @@index([farmId, dateOfBirth])
+  @@index([breedId])
+  @@map("animals")
+}
+
+model AnimalIdentifier {
+  id             String         @id @default(uuid()) @db.Uuid
+  farmId         String         @db.Uuid
+  animalId       String         @db.Uuid
+  identifierType IdentifierType
+  value          String
+  isPrimary      Boolean        @default(false)
+  validFrom      DateTime       @default(now()) @db.Timestamptz(3)
+  validTo        DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+
+  @@index([farmId, identifierType, value])
+  @@index([animalId, validTo])
+  @@map("animal_identifiers")
+}
+
+model AnimalPhoto {
+  id        String   @id @default(uuid()) @db.Uuid
+  animalId  String   @db.Uuid
+  imageUrl  String
+  publicId  String?
+  caption   String?
+  isPrimary Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+
+  @@index([animalId, sortOrder])
+  @@map("animal_photos")
+}
+
+model AnimalRelationship {
+  id               String                 @id @default(uuid()) @db.Uuid
+  offspringId      String                 @db.Uuid
+  parentId         String                 @db.Uuid
+  relationshipType ParentRelationshipType
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+
+  offspring Animal @relation("AnimalOffspring", fields: [offspringId], references: [id], onDelete: Cascade)
+  parent    Animal @relation("AnimalParent", fields: [parentId], references: [id], onDelete: Restrict)
+
+  @@unique([offspringId, relationshipType])
+  @@index([parentId])
+  @@map("animal_relationships")
+}
+
+model AnimalStatusHistory {
+  id             String        @id @default(uuid()) @db.Uuid
+  animalId       String        @db.Uuid
+  previousStatus AnimalStatus?
+  newStatus      AnimalStatus
+  reason         String?
+  changedAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+
+  @@index([animalId, changedAt])
+  @@map("animal_status_history")
+}
+
+model ImportBatch {
+  id                String         @id @default(uuid()) @db.Uuid
+  farmId            String         @db.Uuid
+  uploadedByUserId  String         @db.Uuid
+  confirmedByUserId String?        @db.Uuid
+  fileType          ImportFileType
+  originalFilename  String
+  status            ImportStatus   @default(PENDING)
+  totalRows         Int            @default(0)
+  validRows         Int            @default(0)
+  invalidRows       Int            @default(0)
+  importedRows      Int            @default(0)
+  storageKey        String?
+  startedAt         DateTime?      @db.Timestamptz(3)
+  completedAt       DateTime?      @db.Timestamptz(3)
+  confirmedAt       DateTime?      @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+
+  farm        Farm        @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  uploadedBy  User        @relation("ImportUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  confirmedBy User?       @relation("ImportConfirmer", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
+  rows        ImportRow[]
+
+  @@index([farmId, status, createdAt])
+  @@map("import_batches")
+}
+
+model ImportRow {
+  id               String          @id @default(uuid()) @db.Uuid
+  batchId          String          @db.Uuid
+  animalId         String?         @db.Uuid
+  rowNumber        Int
+  rawData          Json
+  validationErrors Json?
+  status           ImportRowStatus @default(PENDING)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+
+  batch  ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  animal Animal?     @relation(fields: [animalId], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, status])
+  @@map("import_rows")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  farmId      String   @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  details     Json?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  farm  Farm  @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([farmId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

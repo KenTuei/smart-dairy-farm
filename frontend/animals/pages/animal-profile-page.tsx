@@ -1,0 +1,289 @@
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import type {
+  AnimalSex,
+  AnimalSource,
+  AnimalStatus,
+  IdentifierType,
+  ParentRelationshipType,
+} from "@prisma/client";
+import { getAnimalProfileData } from "@/backend/animals/queries";
+
+const sexLabels: Record<AnimalSex, string> = {
+  FEMALE: "Female",
+  MALE: "Male",
+};
+
+const sourceLabels: Record<AnimalSource, string> = {
+  BORN_ON_FARM: "Born on farm",
+  PURCHASED: "Purchased",
+  TRANSFERRED_IN: "Transferred in",
+  OTHER: "Other",
+};
+
+const statusLabels: Record<AnimalStatus, string> = {
+  ACTIVE: "Active",
+  SOLD: "Sold",
+  DECEASED: "Deceased",
+  TRANSFERRED: "Transferred",
+  MISSING: "Missing",
+  CULLED: "Culled",
+};
+
+const identifierLabels: Record<IdentifierType, string> = {
+  EAR_TAG: "Ear tag",
+  RFID: "RFID",
+  TATTOO: "Tattoo",
+  BRAND: "Brand",
+  OTHER: "Other",
+};
+
+const relationshipLabels: Record<ParentRelationshipType, string> = {
+  DAM: "Dam",
+  SIRE: "Sire",
+};
+
+const cardClass = "rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-6";
+const headingClass = "text-lg font-semibold tracking-tight text-forest-dark";
+
+function dateLabel(value: Date | null) {
+  return value
+    ? value.toLocaleDateString("en-KE", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "—";
+}
+
+function dateTimeLabel(value: Date) {
+  return value.toLocaleString("en-KE", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Nairobi",
+  });
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 border-b border-border pb-3 last:border-b-0 last:pb-0 sm:border-b-0">
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="mt-1 break-words text-sm font-medium text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function FarmConfigurationMessage({ message }: { message: string }) {
+  return (
+    <main className="mx-auto min-h-screen w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <Link href="/animals" className="text-sm font-medium text-forest hover:underline">← Back to animals</Link>
+      <section role="alert" className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 sm:p-6">
+        <h1 className="font-semibold">Animal profile unavailable</h1>
+        <p className="mt-1 leading-6">{message}</p>
+      </section>
+    </main>
+  );
+}
+
+function imageUrl(value: string) {
+  if (value.startsWith("/")) return value;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function AnimalProfile({ params }: { params: Promise<{ animalId: string }> }) {
+  const { animalId } = await params;
+  const profile = await getAnimalProfileData(animalId);
+  if (profile.status === "invalid-id" || profile.status === "not-found") notFound();
+
+  if (profile.status === "error") {
+    return <FarmConfigurationMessage message="Farm configuration could not be checked. Confirm the database connection and try again." />;
+  }
+  if (profile.status === "missing") {
+    return <FarmConfigurationMessage message="No active farm is configured. Animal profiles are unavailable until an administrator configures the farm." />;
+  }
+  if (profile.status === "multiple") {
+    return <FarmConfigurationMessage message="More than one active farm is configured. This system supports one active farm at a time." />;
+  }
+
+  const { animal, farmName, breed, parents, offspring } = profile;
+
+  return (
+    <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <header className="mb-7 flex items-center justify-between gap-4">
+        <Link href="/" className="text-sm font-semibold text-forest-dark hover:text-forest">Smart Dairy Farm</Link>
+        <Link href="/animals" className="inline-flex min-h-10 items-center rounded-xl border border-border bg-surface px-3.5 text-sm font-medium text-forest-dark hover:bg-surface-muted">← Animals</Link>
+      </header>
+
+      <section className="mb-7 flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-7">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage">{farmName}</p>
+          <h1 className="mt-1 break-words text-3xl font-semibold tracking-tight text-forest-dark sm:text-4xl">
+            {animal.name || animal.animalCode}
+          </h1>
+          {animal.name && <p className="mt-1 text-sm text-muted">{animal.animalCode}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/animals/${animal.id}/edit`}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark"
+          >
+            Edit animal
+          </Link>
+          <span className="inline-flex w-fit shrink-0 rounded-full bg-sage-light px-3 py-1.5 text-sm font-semibold text-forest-dark">
+            {statusLabels[animal.status]}
+          </span>
+        </div>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-3">
+        <section className={`${cardClass} lg:col-span-2`}>
+          <h2 className={headingClass}>Animal information</h2>
+          <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            <Detail label="Animal code" value={animal.animalCode} />
+            <Detail label="Name" value={animal.name || "Not provided"} />
+            <Detail label="Sex" value={sexLabels[animal.sex]} />
+            <Detail label="Breed" value={breed?.name ?? "Not recorded"} />
+            <Detail label="Date of birth" value={dateLabel(animal.dateOfBirth)} />
+            <Detail label="Date acquired" value={dateLabel(animal.dateAcquired)} />
+            <Detail label="Source" value={sourceLabels[animal.source]} />
+            <Detail label="Color" value={animal.color || "Not recorded"} />
+            <Detail label="Record created" value={dateTimeLabel(animal.createdAt)} />
+            <Detail label="Last updated" value={dateTimeLabel(animal.updatedAt)} />
+          </dl>
+          {breed?.description && (
+            <p className="mt-5 border-t border-border pt-4 text-sm leading-6 text-muted">
+              <span className="font-medium text-foreground">Breed details: </span>{breed.description}
+            </p>
+          )}
+          <div className="mt-5 border-t border-border pt-4">
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">Notes</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">{animal.notes || "No notes recorded."}</p>
+          </div>
+        </section>
+
+        <section className={cardClass}>
+          <h2 className={headingClass}>Identifiers</h2>
+          {animal.identifiers.length ? (
+            <ul className="mt-4 space-y-3">
+              {animal.identifiers.map((identifier) => (
+                <li key={identifier.id} className="rounded-xl bg-surface-muted p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-foreground">{identifier.value}</p>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${identifier.validTo ? "bg-white text-muted" : "bg-sage-light text-forest-dark"}`}>
+                      {identifier.validTo ? "Expired" : "Current"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-muted">{identifierLabels[identifier.identifierType]}{identifier.isPrimary ? " · Primary" : ""}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted">Valid from {dateLabel(identifier.validFrom)}{identifier.validTo ? ` to ${dateLabel(identifier.validTo)}` : " · No end date"}</p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-3 text-sm text-muted">No identifiers recorded.</p>}
+        </section>
+
+        <section className={`${cardClass} lg:col-span-3`}>
+          <h2 className={headingClass}>Photos</h2>
+          {animal.photos.length ? (
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {animal.photos.map((photo) => {
+                const src = imageUrl(photo.imageUrl);
+                return (
+                  <li key={photo.id} className="overflow-hidden rounded-xl border border-border bg-surface-muted">
+                    {src ? (
+                      <Image
+                        src={src}
+                        alt={photo.caption || `Photo of ${animal.name || animal.animalCode}`}
+                        width={640}
+                        height={480}
+                        unoptimized
+                        className="h-56 w-full object-cover"
+                      />
+                    ) : <div className="flex h-56 items-center justify-center px-4 text-sm text-muted">Photo URL is unavailable.</div>}
+                    <p className="px-3.5 py-3 text-sm text-foreground">
+                      {photo.caption || "Animal photo"}{photo.isPrimary ? <span className="ml-2 text-xs font-medium text-forest">Primary</span> : null}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="mt-3 text-sm text-muted">No photos recorded.</p>}
+        </section>
+
+        <section className={cardClass}>
+          <h2 className={headingClass}>Parents</h2>
+          {parents.length ? (
+            <ul className="mt-4 space-y-3">
+              {parents.map(({ relationship, animal: parent }) => (
+                <li key={relationship.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 last:border-0 last:pb-0">
+                  <Link href={`/animals/${parent.id}`} className="font-medium text-forest hover:underline">{parent.name || parent.animalCode}<span className="ml-1 text-xs text-muted">({parent.animalCode})</span></Link>
+                  <span className="text-xs font-medium text-muted">{relationshipLabels[relationship.relationshipType]}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-3 text-sm text-muted">No parentage recorded.</p>}
+        </section>
+
+        <section className={cardClass}>
+          <h2 className={headingClass}>Offspring</h2>
+          {offspring.length ? (
+            <ul className="mt-4 space-y-3">
+              {offspring.map(({ relationship, animal: child }) => (
+                <li key={relationship.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 last:border-0 last:pb-0">
+                  <Link href={`/animals/${child.id}`} className="font-medium text-forest hover:underline">{child.name || child.animalCode}<span className="ml-1 text-xs text-muted">({child.animalCode})</span></Link>
+                  <span className="text-xs font-medium text-muted">{relationshipLabels[relationship.relationshipType]}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-3 text-sm text-muted">No offspring recorded.</p>}
+        </section>
+
+        <section className={`${cardClass} lg:col-span-3`}>
+          <h2 className={headingClass}>Status history</h2>
+          {animal.statusHistory.length ? (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                <thead className="bg-surface-muted text-xs uppercase tracking-wide text-muted">
+                  <tr>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Changed</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Previous status</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">New status</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {animal.statusHistory.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="px-3 py-3 text-muted">{dateTimeLabel(entry.changedAt)}</td>
+                      <td className="px-3 py-3 text-muted">{entry.previousStatus ? statusLabels[entry.previousStatus] : "—"}</td>
+                      <td className="px-3 py-3 font-medium text-foreground">{statusLabels[entry.newStatus]}</td>
+                      <td className="max-w-sm whitespace-pre-wrap break-words px-3 py-3 text-muted">{entry.reason || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="mt-3 text-sm text-muted">No status changes recorded.</p>}
+        </section>
+      </div>
+    </main>
+  );
+}
+
+export default function AnimalProfilePage({ params }: PageProps<"/animals/[animalId]">) {
+  return (
+    <Suspense fallback={<main className="mx-auto min-h-screen max-w-7xl px-4 py-10 text-sm text-muted sm:px-6">Loading animal profile…</main>}>
+      <AnimalProfile params={params} />
+    </Suspense>
+  );
+}

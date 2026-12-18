@@ -1,20 +1,26 @@
 import "server-only";
 import { z } from "zod";
-import { getFarmContext } from "@/backend/farms/farm-context";
 import { prisma } from "@/backend/db/prisma";
+import { animalFarmScope, authorizeFarmPermission, hasFarmPermission } from "@/backend/auth/authorization";
 
 export async function getAnimalsPageData(
   searchParams: Promise<{ q?: string | string[] }>,
 ) {
+  const access = await authorizeFarmPermission("animals.read");
+  if (!access.authorized) {
+    if (access.reason === "farm-missing") return { status: "missing" as const };
+    if (access.reason === "farm-multiple") return { status: "multiple" as const };
+    if (access.reason === "unavailable") return { status: "error" as const };
+    return { status: "forbidden" as const };
+  }
   try {
-    const [{ q }, farmContext] = await Promise.all([searchParams, getFarmContext()]);
-    if (farmContext.status === "missing") return { status: "missing" as const };
-    if (farmContext.status === "multiple") return { status: "multiple" as const };
+    const { q } = await searchParams;
+    const { farm } = access.context;
 
     const search = typeof q === "string" ? q.trim().slice(0, 100) : "";
     const animals = await prisma.animal.findMany({
       where: {
-        farmId: farmContext.farm.id,
+        ...animalFarmScope(access.context),
         ...(search
           ? {
               OR: [
@@ -23,7 +29,7 @@ export async function getAnimalsPageData(
                 {
                   identifiers: {
                     some: {
-                      farmId: farmContext.farm.id,
+                      farmId: farm.id,
                       validTo: null,
                       value: { contains: search, mode: "insensitive" as const },
                     },
@@ -40,9 +46,9 @@ export async function getAnimalsPageData(
         sex: true,
         dateOfBirth: true,
         status: true,
-        breed: { select: { name: true } },
+        breedId: true,
         identifiers: {
-          where: { validTo: null },
+          where: { farmId: farm.id, validTo: null },
           orderBy: { createdAt: "desc" },
           take: 1,
           select: { value: true },
@@ -52,32 +58,39 @@ export async function getAnimalsPageData(
       take: 100,
     });
     const breeds = await prisma.breed.findMany({
-      where: { farmId: farmContext.farm.id, isActive: true },
+      where: { farmId: farm.id, id: { in: [...new Set(animals.flatMap((animal) => animal.breedId ? [animal.breedId] : []))] } },
       select: { id: true, name: true },
-      orderBy: { name: "asc" },
     });
+    const breedById = new Map(breeds.map((breed) => [breed.id, { name: breed.name }]));
+    const animalsWithFarmBreeds = animals.map(({ breedId, ...animal }) => ({ ...animal, breed: breedId ? breedById.get(breedId) ?? null : null }));
 
-    return { status: "ready" as const, farmName: farmContext.farm.name, search, animals, breeds };
+    return {
+      status: "ready" as const,
+      farmName: farm.name,
+      search,
+      animals: animalsWithFarmBreeds,
+      breeds,
+      canRegisterAnimals: hasFarmPermission(access.context.role, "animals.register"),
+      canImportAnimals: hasFarmPermission(access.context.role, "animals.import"),
+    };
   } catch {
     return { status: "error" as const };
   }
 }
 
 export async function getAnimalProfileData(animalId: string) {
-  if (!z.uuid().safeParse(animalId).success) return { status: "invalid-id" as const };
-
-  let farmContext;
-  try {
-    farmContext = await getFarmContext();
-  } catch {
-    return { status: "error" as const };
+  const access = await authorizeFarmPermission("animals.read");
+  if (!access.authorized) {
+    return access.reason === "farm-missing" ? { status: "missing" as const }
+      : access.reason === "farm-multiple" ? { status: "multiple" as const }
+        : access.reason === "unavailable" ? { status: "error" as const }
+          : { status: "not-found" as const };
   }
-
-  if (farmContext.status === "missing") return { status: "missing" as const };
-  if (farmContext.status === "multiple") return { status: "multiple" as const };
+  if (!z.uuid().safeParse(animalId).success) return { status: "invalid-id" as const };
+  const { farm } = access.context;
 
   const animal = await prisma.animal.findFirst({
-    where: { id: animalId, farmId: farmContext.farm.id },
+    where: animalFarmScope(access.context, animalId),
     select: {
       id: true,
       animalCode: true,
@@ -93,6 +106,7 @@ export async function getAnimalProfileData(animalId: string) {
       createdAt: true,
       updatedAt: true,
       identifiers: {
+        where: { farmId: farm.id },
         orderBy: [{ isPrimary: "desc" }, { validFrom: "desc" }],
         select: {
           id: true,
@@ -117,7 +131,12 @@ export async function getAnimalProfileData(animalId: string) {
   if (!animal) return { status: "not-found" as const };
 
   const relationships = await prisma.animalRelationship.findMany({
-    where: { OR: [{ offspringId: animal.id }, { parentId: animal.id }] },
+    where: {
+      OR: [
+        { offspringId: animal.id, offspring: { farmId: farm.id } },
+        { parentId: animal.id, parent: { farmId: farm.id } },
+      ],
+    },
     select: { id: true, offspringId: true, parentId: true, relationshipType: true },
   });
   const relatedAnimalIds = [...new Set(relationships.map((relationship) =>
@@ -127,13 +146,13 @@ export async function getAnimalProfileData(animalId: string) {
   const [breed, relatedAnimals] = await Promise.all([
     animal.breedId
       ? prisma.breed.findFirst({
-          where: { id: animal.breedId, farmId: farmContext.farm.id },
+          where: { id: animal.breedId, farmId: farm.id },
           select: { name: true, description: true },
         })
       : null,
     relatedAnimalIds.length
       ? prisma.animal.findMany({
-          where: { id: { in: relatedAnimalIds }, farmId: farmContext.farm.id },
+          where: { id: { in: relatedAnimalIds }, farmId: farm.id },
           select: { id: true, animalCode: true, name: true },
         })
       : [],
@@ -155,29 +174,28 @@ export async function getAnimalProfileData(animalId: string) {
 
   return {
     status: "ready" as const,
-    farmName: farmContext.farm.name,
+    farmName: farm.name,
     animal,
     breed,
     parents,
     offspring,
+    canEdit: hasFarmPermission(access.context.role, "animals.edit"),
   };
 }
 
 export async function getAnimalEditData(animalId: string) {
-  if (!z.uuid().safeParse(animalId).success) return { status: "invalid-id" as const };
-
-  let farmContext;
-  try {
-    farmContext = await getFarmContext();
-  } catch {
-    return { status: "error" as const };
+  const access = await authorizeFarmPermission("animals.edit");
+  if (!access.authorized) {
+    return access.reason === "farm-missing" ? { status: "missing" as const }
+      : access.reason === "farm-multiple" ? { status: "multiple" as const }
+        : access.reason === "unavailable" ? { status: "error" as const }
+          : { status: "not-found" as const };
   }
-
-  if (farmContext.status === "missing") return { status: "missing" as const };
-  if (farmContext.status === "multiple") return { status: "multiple" as const };
+  if (!z.uuid().safeParse(animalId).success) return { status: "invalid-id" as const };
+  const { farm } = access.context;
 
   const animal = await prisma.animal.findFirst({
-    where: { id: animalId, farmId: farmContext.farm.id },
+    where: animalFarmScope(access.context, animalId),
     select: {
       id: true,
       animalCode: true,
@@ -190,7 +208,7 @@ export async function getAnimalEditData(animalId: string) {
       color: true,
       notes: true,
       identifiers: {
-        where: { isPrimary: true, validTo: null },
+        where: { farmId: farm.id, isPrimary: true, validTo: null },
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { identifierType: true, value: true },
@@ -202,7 +220,7 @@ export async function getAnimalEditData(animalId: string) {
 
   const breeds = await prisma.breed.findMany({
     where: {
-      farmId: farmContext.farm.id,
+      farmId: farm.id,
       ...(animal.breedId
         ? { OR: [{ isActive: true }, { id: animal.breedId }] }
         : { isActive: true }),
@@ -211,5 +229,5 @@ export async function getAnimalEditData(animalId: string) {
     orderBy: { name: "asc" },
   });
 
-  return { status: "ready" as const, farmName: farmContext.farm.name, animal, breeds };
+  return { status: "ready" as const, farmName: farm.name, animal, breeds };
 }

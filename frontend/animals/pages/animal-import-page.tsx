@@ -12,7 +12,7 @@ async function AnimalImportContent() {
   const history = await getImportHistory();
   if (history.status !== "ready") {
     return <main className="mx-auto min-h-screen w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-10"><ConfigurationNotice>
-      {history.status === "missing" ? "No active farm is configured." : history.status === "multiple" ? "More than one active farm is configured. This system supports one active farm." : "Farm data could not be loaded. Confirm the database connection and try again."}
+      {history.status === "missing" ? "No active farm is configured." : history.status === "multiple" ? "More than one active farm is configured. This system supports one active farm." : history.status === "forbidden" ? "Your farm role does not allow animal imports." : "Farm data could not be loaded. Confirm the database connection and try again."}
     </ConfigurationNotice></main>;
   }
   return (

@@ -4,8 +4,14 @@ import { randomUUID } from "node:crypto";
 import { ImportRowStatus, ImportStatus, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { getFarmContext } from "@/backend/farms/farm-context";
 import { prisma } from "@/backend/db/prisma";
+import {
+  authorizationFailureMessage,
+  authorizeFarmPermission,
+  importBatchFarmScope,
+  importConfirmationAttribution,
+  importUploadAttribution,
+} from "@/backend/auth/authorization";
 import { animalCodeKey, animalImportColumns, issueData, parseAnimalImportFile, validateAnimalImportRows, type AnimalImportRaw } from "@/backend/animals/bulk-import";
 import { isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
 import { confirmationFailureResult } from "@/backend/animals/bulk-import-outcome";
@@ -35,30 +41,17 @@ const jsonRaw = (value: Prisma.JsonValue): AnimalImportRaw | null => {
   if (!animalImportColumns.every((column) => typeof raw[column] === "string")) return null;
   return raw as AnimalImportRaw;
 };
-function invalidConfiguration(status: string): ImportActionState {
-  return {
-    success: false,
-    message: status === "missing"
-      ? "Bulk import is unavailable because no active farm is configured."
-      : status === "multiple"
-        ? "Bulk import is unavailable because more than one active farm is configured."
-        : "Farm configuration could not be checked. Confirm the database connection and try again.",
-  };
-}
-
 export async function previewAnimalImport(_previous: ImportActionState, formData: FormData): Promise<ImportActionState> {
+  const access = await authorizeFarmPermission("animals.import");
+  if (!access.authorized) {
+    return { success: false, message: authorizationFailureMessage(access.reason) };
+  }
   const submissionId = batchIdSchema.safeParse(formData.get("submissionId"));
   if (!submissionId.success) return { success: false, message: "The upload form expired. Reload this page and choose the file again." };
   const file = formData.get("file");
   if (!(file instanceof File)) return { success: false, message: "Choose an Excel or CSV file." };
 
-  let farm;
-  try {
-    farm = await getFarmContext();
-  } catch {
-    return invalidConfiguration("error");
-  }
-  if (farm.status !== "ready") return invalidConfiguration(farm.status);
+  const { farm } = access.context;
 
   let parsed: Awaited<ReturnType<typeof parseAnimalImportFile>>;
   try {
@@ -68,7 +61,7 @@ export async function previewAnimalImport(_previous: ImportActionState, formData
   }
 
   try {
-    const checked = await validateAnimalImportRows(farm.farm.id, parsed.rows);
+    const checked = await validateAnimalImportRows(farm.id, parsed.rows);
     const validRows = checked.filter((row) => row.issues.length === 0).length;
     const duplicateRows = checked.filter((row) => row.issues.some((issue) => issue.category === "duplicate")).length;
     const invalidRows = checked.filter((row) => row.issues.length > 0 && !row.issues.some((issue) => issue.category === "duplicate")).length;
@@ -78,7 +71,7 @@ export async function previewAnimalImport(_previous: ImportActionState, formData
       await transaction.importBatch.create({
         data: {
           id: submissionId.data,
-          farmId: farm.farm.id,
+          ...importUploadAttribution(access.context),
           fileType: parsed.fileType,
           originalFilename: parsed.name,
           status: ImportStatus.READY,
@@ -120,28 +113,26 @@ export async function previewAnimalImport(_previous: ImportActionState, formData
 }
 
 export async function confirmAnimalImport(batchId: string, _previous: ConfirmImportState, formData: FormData): Promise<ConfirmImportState> {
+  const access = await authorizeFarmPermission("animals.import");
+  if (!access.authorized) {
+    return { success: false, message: authorizationFailureMessage(access.reason) };
+  }
   if (!batchIdSchema.safeParse(batchId).success) return { success: false, message: "This import preview is invalid." };
   if (formData.get("confirmation") !== "yes") return { success: false, message: "Confirm that you reviewed the preview before importing." };
 
-  let farm;
-  try {
-    farm = await getFarmContext();
-  } catch {
-    return { success: false, message: "Farm configuration could not be checked. Try again later." };
-  }
-  if (farm.status !== "ready") return invalidConfiguration(farm.status);
+  const { farm } = access.context;
 
   let committedSummary: { importedRows: number; skippedRows: number } | undefined;
   try {
     const result = await prisma.$transaction(async (transaction) => {
       const batch = await transaction.importBatch.findFirst({
-        where: { id: batchId, farmId: farm.farm.id, status: ImportStatus.READY },
+        where: { ...importBatchFarmScope(access.context, batchId), status: ImportStatus.READY },
         include: { rows: { orderBy: { rowNumber: "asc" } } },
       });
       if (!batch) return { kind: "unavailable" as const };
       const claimed = await transaction.importBatch.updateMany({
-        where: { id: batchId, farmId: farm.farm.id, status: ImportStatus.READY },
-        data: { status: ImportStatus.IMPORTING, startedAt: new Date() },
+        where: { ...importBatchFarmScope(access.context, batchId), status: ImportStatus.READY },
+        data: { status: ImportStatus.IMPORTING, startedAt: new Date(), ...importConfirmationAttribution(access.context) },
       });
       if (claimed.count !== 1) return { kind: "unavailable" as const };
 
@@ -152,12 +143,12 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       if (rows.length !== batch.rows.length) {
         throw new Error("The saved import preview contains invalid row data. No animals were imported.");
       }
-      const checked = await validateAnimalImportRows(farm.farm.id, rows, transaction);
+      const checked = await validateAnimalImportRows(farm.id, rows, transaction);
       const valid = checked.filter((row) => row.issues.length === 0 && row.input);
       const rejected = checked.filter((row) => row.issues.length > 0 || !row.input);
       if (!valid.length) {
         await transaction.importBatch.update({
-          where: { id: batch.id },
+          where: { id: batch.id, farmId: farm.id },
           data: { status: ImportStatus.READY, validRows: 0, invalidRows: checked.length, startedAt: null },
         });
         for (let offset = 0; offset < rejected.length; offset += 300) {
@@ -175,7 +166,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       const ids = new Map<string, string>();
       const parentCodes = [...new Set(valid.flatMap(({ input }) => [input!.damAnimalCode, input!.sireAnimalCode].filter((code): code is string => Boolean(code))))];
       const existingParents = parentCodes.length ? await transaction.animal.findMany({
-        where: { farmId: farm.farm.id, animalCode: { in: parentCodes } },
+        where: { farmId: farm.id, animalCode: { in: parentCodes } },
         select: { id: true, animalCode: true },
       }) : [];
       for (const parent of existingParents) ids.set(animalCodeKey(parent.animalCode), parent.id);
@@ -186,7 +177,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
         ids.set(animalCodeKey(animal.animalCode), id);
         return {
           id,
-          farmId: farm.farm.id,
+          farmId: farm.id,
           animalCode: animal.animalCode,
           name: animal.name || null,
           sex: animal.sex,
@@ -204,7 +195,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       }
 
       const identifiers = valid.flatMap(({ input }) => input!.identifierType && input!.identifierValue
-        ? [{ farmId: farm.farm.id, animalId: ids.get(animalCodeKey(input!.animalCode))!, identifierType: input!.identifierType, value: input!.identifierValue, isPrimary: true }]
+        ? [{ farmId: farm.id, animalId: ids.get(animalCodeKey(input!.animalCode))!, identifierType: input!.identifierType, value: input!.identifierValue, isPrimary: true }]
         : []);
       for (let offset = 0; offset < identifiers.length; offset += 500) {
         await transaction.animalIdentifier.createMany({ data: identifiers.slice(offset, offset + 500) });
@@ -250,7 +241,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       }
 
       await transaction.importBatch.update({
-        where: { id: batch.id },
+        where: { id: batch.id, farmId: farm.id },
         data: {
           status: ImportStatus.COMPLETED,
           totalRows: checked.length,
@@ -259,6 +250,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
           importedRows: valid.length,
           completedAt: new Date(),
           confirmedAt: new Date(),
+          ...importConfirmationAttribution(access.context),
         },
       });
       return { kind: "completed" as const, importedRows: valid.length, skippedRows: rejected.length };
@@ -291,7 +283,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
     let batchSnapshot: { status: ImportStatus; importedRows: number; invalidRows: number } | null;
     try {
       batchSnapshot = await prisma.importBatch.findFirst({
-        where: { id: batchId, farmId: farm.farm.id },
+        where: importBatchFarmScope(access.context, batchId),
         select: { status: true, importedRows: true, invalidRows: true },
       });
     } catch {
@@ -302,24 +294,24 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       try {
         await prisma.$transaction(async (transaction) => {
           const failed = await transaction.importBatch.updateMany({
-            where: { id: batchId, farmId: farm.farm.id, status: ImportStatus.READY },
-            data: { status: ImportStatus.FAILED, startedAt: null, completedAt: new Date() },
+            where: { ...importBatchFarmScope(access.context, batchId), status: ImportStatus.READY },
+            data: { status: ImportStatus.FAILED, startedAt: null, completedAt: new Date(), ...importConfirmationAttribution(access.context) },
           });
           if (failed.count) {
             await transaction.importRow.updateMany({
-              where: { batchId, batch: { farmId: farm.farm.id }, status: { in: [ImportRowStatus.PENDING, ImportRowStatus.VALID, ImportRowStatus.INVALID] } },
+              where: { batchId, batch: { farmId: farm.id }, status: { in: [ImportRowStatus.PENDING, ImportRowStatus.VALID, ImportRowStatus.INVALID] } },
               data: { status: ImportRowStatus.SKIPPED },
             });
           }
         });
         batchSnapshot = await prisma.importBatch.findFirst({
-          where: { id: batchId, farmId: farm.farm.id },
+          where: importBatchFarmScope(access.context, batchId),
           select: { status: true, importedRows: true, invalidRows: true },
         });
       } catch {
         try {
           batchSnapshot = await prisma.importBatch.findFirst({
-            where: { id: batchId, farmId: farm.farm.id },
+            where: importBatchFarmScope(access.context, batchId),
             select: { status: true, importedRows: true, invalidRows: true },
           });
         } catch {

@@ -5,8 +5,7 @@ import { Prisma as PrismaRuntime } from "@prisma/client";
 import { ACTIVE_IDENTIFIER_INDEX, isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
 import { animalRegistrationSchema } from "@/backend/animals/animal-registration-schema";
 import { confirmationFailureResult } from "@/backend/animals/bulk-import-outcome";
-import { GET as getCsvTemplate } from "@/app/animals/templates/csv/route";
-import { GET as getXlsxTemplate } from "@/app/animals/templates/xlsx/route";
+import { createCsvAnimalTemplate as getCsvTemplate, createXlsxAnimalTemplate as getXlsxTemplate } from "@/backend/animals/template-responses";
 import { animalCodeKey, animalImportColumns, MAX_XLSX_ENTRY_BYTES, parseAnimalImportFile, validateAnimalImportRows, type AnimalImportRaw } from "@/backend/animals/bulk-import";
 
 const headers = animalImportColumns.map((column) => column.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()));

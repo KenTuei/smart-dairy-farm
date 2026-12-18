@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { animalRegistrationSchema } from "@/backend/animals/animal-registration-schema";
 import type { AnimalFormState } from "@/backend/animals/animal-form-state";
-import { getFarmContext } from "@/backend/farms/farm-context";
 import { prisma } from "@/backend/db/prisma";
 import { isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
+import { animalFarmScope, authorizationFailureMessage, authorizeFarmPermission } from "@/backend/auth/authorization";
 
 const textField = (formData: FormData, key: string) => {
   const value = formData.get(key);
@@ -17,6 +17,11 @@ export async function registerAnimal(
   previousState: AnimalFormState,
   formData: FormData,
 ): Promise<AnimalFormState> {
+  const access = await authorizeFarmPermission("animals.register");
+  if (!access.authorized) {
+    return { success: false, message: authorizationFailureMessage(access.reason), resetKey: previousState.resetKey };
+  }
+
   const parsed = animalRegistrationSchema.safeParse({
     animalCode: textField(formData, "animalCode") ?? "",
     name: textField(formData, "name"),
@@ -41,22 +46,12 @@ export async function registerAnimal(
   }
 
   try {
-    const farmContext = await getFarmContext();
-    if (farmContext.status !== "ready") {
-      return {
-        success: false,
-        message:
-          farmContext.status === "missing"
-            ? "Animal registration is unavailable because no active farm is configured."
-            : "Animal registration is unavailable because more than one active farm is configured.",
-        resetKey: previousState.resetKey,
-      };
-    }
+    const { farm } = access.context;
 
     const input = parsed.data;
     if (input.breedId) {
       const breed = await prisma.breed.findFirst({
-        where: { id: input.breedId, farmId: farmContext.farm.id, isActive: true },
+        where: { id: input.breedId, farmId: farm.id, isActive: true },
         select: { id: true },
       });
       if (!breed) {
@@ -71,7 +66,7 @@ export async function registerAnimal(
     if (input.identifierValue && input.identifierType) {
       const identifierExists = await prisma.animalIdentifier.findFirst({
         where: {
-          farmId: farmContext.farm.id,
+          farmId: farm.id,
           identifierType: input.identifierType,
           value: { equals: input.identifierValue, mode: "insensitive" },
           validTo: null,
@@ -90,7 +85,7 @@ export async function registerAnimal(
 
     await prisma.animal.create({
       data: {
-        farmId: farmContext.farm.id,
+        farmId: farm.id,
         animalCode: input.animalCode,
         name: input.name || null,
         sex: input.sex,
@@ -106,7 +101,7 @@ export async function registerAnimal(
           input.identifierValue && input.identifierType
             ? {
                 create: {
-                  farmId: farmContext.farm.id,
+                  farmId: farm.id,
                   identifierType: input.identifierType,
                   value: input.identifierValue,
                   isPrimary: true,
@@ -153,6 +148,11 @@ export async function updateAnimal(
   previousState: AnimalFormState,
   formData: FormData,
 ): Promise<AnimalFormState> {
+  const access = await authorizeFarmPermission("animals.edit");
+  if (!access.authorized) {
+    return { success: false, message: authorizationFailureMessage(access.reason), resetKey: previousState.resetKey };
+  }
+
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(animalId)) {
     return {
       success: false,
@@ -185,29 +185,19 @@ export async function updateAnimal(
   }
 
   try {
-    const farmContext = await getFarmContext();
-    if (farmContext.status !== "ready") {
-      return {
-        success: false,
-        message:
-          farmContext.status === "missing"
-            ? "Animal editing is unavailable because no active farm is configured."
-            : "Animal editing is unavailable because more than one active farm is configured.",
-        resetKey: previousState.resetKey,
-      };
-    }
+    const { farm } = access.context;
 
     const input = parsed.data;
     const outcome = await prisma.$transaction(async (transaction) => {
       const animal = await transaction.animal.findFirst({
-        where: { id: animalId, farmId: farmContext.farm.id },
+        where: animalFarmScope(access.context, animalId),
         select: { id: true, breedId: true },
       });
       if (!animal) return { kind: "not-found" as const };
 
       const duplicateCode = await transaction.animal.findFirst({
         where: {
-          farmId: farmContext.farm.id,
+          farmId: farm.id,
           animalCode: input.animalCode,
           id: { not: animal.id },
         },
@@ -219,7 +209,7 @@ export async function updateAnimal(
         const breed = await transaction.breed.findFirst({
           where: {
             id: input.breedId,
-            farmId: farmContext.farm.id,
+            farmId: farm.id,
             ...(input.breedId === animal.breedId ? {} : { isActive: true }),
           },
           select: { id: true },
@@ -228,7 +218,7 @@ export async function updateAnimal(
       }
 
       const primaryIdentifiers = await transaction.animalIdentifier.findMany({
-        where: { animalId: animal.id, farmId: farmContext.farm.id, isPrimary: true, validTo: null },
+        where: { animalId: animal.id, farmId: farm.id, isPrimary: true, validTo: null },
         orderBy: { createdAt: "desc" },
         select: { id: true, identifierType: true, value: true },
       });
@@ -244,7 +234,7 @@ export async function updateAnimal(
       if (input.identifierType && input.identifierValue) {
         const duplicateIdentifier = await transaction.animalIdentifier.findFirst({
           where: {
-            farmId: farmContext.farm.id,
+            farmId: farm.id,
             identifierType: input.identifierType,
             value: { equals: input.identifierValue, mode: "insensitive" },
             validTo: null,
@@ -256,7 +246,7 @@ export async function updateAnimal(
       }
 
       await transaction.animal.update({
-        where: { id: animal.id, farmId: farmContext.farm.id },
+        where: { id: animal.id, farmId: farm.id },
         data: {
           animalCode: input.animalCode,
           name: input.name || null,
@@ -276,7 +266,7 @@ export async function updateAnimal(
             where: {
               id: { in: primaryIdentifiers.map((identifier) => identifier.id) },
               animalId: animal.id,
-              farmId: farmContext.farm.id,
+              farmId: farm.id,
               validTo: null,
             },
             data: { validTo: new Date() },
@@ -287,7 +277,7 @@ export async function updateAnimal(
           await transaction.animalIdentifier.create({
             data: {
               animalId: animal.id,
-              farmId: farmContext.farm.id,
+              farmId: farm.id,
               identifierType: input.identifierType,
               value: input.identifierValue,
               isPrimary: true,

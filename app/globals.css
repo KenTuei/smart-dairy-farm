@@ -2,16 +2,16 @@
 
 :root {
   color-scheme: light;
-  --background: #f7f8f4;
+  --background: #f5f6f1;
   --foreground: #1e2b22;
   --surface: #ffffff;
-  --surface-muted: #eef2eb;
-  --border: #dfe6dc;
-  --forest: #205c3b;
-  --forest-dark: #17462d;
-  --sage: #77947a;
-  --sage-light: #e5ede3;
-  --muted: #68766b;
+  --surface-muted: #edf1e9;
+  --border: #dce4d9;
+  --forest: #286044;
+  --forest-dark: #183f2d;
+  --sage: #718c75;
+  --sage-light: #e6eee4;
+  --muted: #657267;
 }
 
 @theme inline {
@@ -46,7 +46,7 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }

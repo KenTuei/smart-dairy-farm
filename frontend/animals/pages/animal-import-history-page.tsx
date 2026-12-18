@@ -7,7 +7,7 @@ const dateLabel = (value: Date) => value.toLocaleString("en-KE", { dateStyle: "m
 async function AnimalImportHistoryContent() {
   const history = await getImportHistory();
   if (history.status !== "ready") {
-    const message = history.status === "missing" ? "No active farm is configured." : history.status === "multiple" ? "More than one active farm is configured." : "Import history could not be loaded. Confirm the database connection and try again.";
+    const message = history.status === "missing" ? "No active farm is configured." : history.status === "multiple" ? "More than one active farm is configured." : history.status === "forbidden" ? "Your farm role does not allow access to import history." : "Import history could not be loaded. Confirm the database connection and try again.";
     return <main className="mx-auto min-h-screen max-w-6xl px-4 py-8 sm:px-6 sm:py-10"><section role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">{message}</section></main>;
   }
   return (

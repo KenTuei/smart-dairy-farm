@@ -43,22 +43,26 @@ async function AnimalWorkspace({
   if (workspace.status === "error") {
     return <SetupMessage>Farm records could not be loaded. Confirm the PostgreSQL connection and that the database is available, then reload this page.</SetupMessage>;
   }
+  if (workspace.status === "forbidden") {
+    return <SetupMessage>Your farm role does not permit access to animal records.</SetupMessage>;
+  }
 
-  const { search, animals, breeds, farmName } = workspace;
+  const { search, animals, breeds, farmName, canRegisterAnimals, canImportAnimals } = workspace;
   return (
       <>
-        <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:flex-row sm:items-end sm:justify-between sm:p-6">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage">{farmName}</p>
-            <h2 className="mt-1 text-xl font-semibold tracking-tight text-forest-dark">Registered animals</h2>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-forest-dark">Registered animals</h2>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-muted">Search and review animal profiles from your farm records.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Link href="/animals/import" className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-surface px-3.5 text-sm font-semibold text-forest hover:bg-surface-muted">Bulk import</Link>
+            {canImportAnimals && <Link href="/animals/import" className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-surface px-3.5 text-sm font-semibold text-forest hover:bg-surface-muted">Bulk import</Link>}
             <p className="text-sm text-muted">{animals.length === 100 ? "Latest 100 records" : `${animals.length} ${animals.length === 1 ? "animal" : "animals"}`}</p>
           </div>
         </div>
 
-        <form action="/animals" method="get" role="search" className="mb-4 flex flex-col gap-2 sm:flex-row">
+        <form action="/animals" method="get" role="search" className="mb-5 flex flex-col gap-2 rounded-2xl border border-border bg-surface p-3 shadow-sm sm:flex-row sm:items-center">
           <label htmlFor="animal-search" className="sr-only">Search by code, name, or identifier</label>
           <input
             id="animal-search"
@@ -67,7 +71,7 @@ async function AnimalWorkspace({
             maxLength={100}
             defaultValue={search}
             placeholder="Search code, name, or identifier"
-            className="min-h-11 w-full rounded-xl border border-border bg-white px-4 py-2.5 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-sage-light sm:max-w-md"
+            className="min-h-11 w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm outline-none transition placeholder:text-[#879188] focus:border-forest focus:ring-2 focus:ring-sage-light sm:max-w-md"
           />
           <div className="flex gap-2">
             <button type="submit" className="min-h-11 rounded-xl bg-forest px-5 text-sm font-semibold text-white hover:bg-forest-dark">Search</button>
@@ -89,7 +93,7 @@ async function AnimalWorkspace({
             </thead>
             <tbody className="divide-y divide-border">
               {animals.map((animal) => (
-                <tr key={animal.id} className="hover:bg-[#fafbf8]">
+                <tr key={animal.id} className="transition-colors hover:bg-[#f6f8f3]">
                   <td className="px-4 py-3.5">
                     <Link href={`/animals/${animal.id}`} className="font-semibold text-forest hover:text-forest-dark hover:underline">
                       {animal.name || animal.animalCode}
@@ -107,8 +111,23 @@ async function AnimalWorkspace({
               ))}
               {animals.length === 0 && (
                 <tr><td colSpan={6} className="px-4 py-12 text-center">
-                  <p className="font-medium text-foreground">{search ? "No animals match this search." : "No animals registered yet."}</p>
-                  <p className="mt-1 text-sm text-muted">{search ? "Try a different code, name, or identifier." : "Use the form to add the first animal to this farm."}</p>
+                  {search ? <>
+                    <p className="font-medium text-foreground">No animals match this search.</p>
+                    <p className="mt-1 text-sm text-muted">Try a different code, name, or identifier.</p>
+                  </> : <div className="mx-auto flex max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-[#fafbf8] text-left sm:flex-row">
+                    <div
+                      role="img"
+                      aria-label="A black and white cow standing in a green field"
+                      className="min-h-36 bg-[#dfe8dc] bg-cover bg-center sm:min-h-[190px] sm:w-2/5"
+                      style={{ backgroundImage: "linear-gradient(135deg,rgba(35,70,48,0.1),rgba(35,70,48,0.35)),url('https://images.unsplash.com/photo-1781515546577-8beba382da1b?auto=format&fit=crop&fm=jpg&q=60&w=900')" }}
+                    />
+                    <div className="flex flex-1 flex-col items-start justify-center p-5 sm:p-6">
+                      <span className="rounded-full bg-sage-light px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-forest-dark">Herd records</span>
+                      <p className="mt-3 font-semibold text-forest-dark">No animals registered yet.</p>
+                      <p className="mt-1 text-sm leading-6 text-muted">{canRegisterAnimals ? "Add your first animal to start building a clear, searchable herd record." : "Contact the farm owner if an animal record needs to be added."}</p>
+                      {canRegisterAnimals && <Link href="#register-animal" className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark">Register first animal</Link>}
+                    </div>
+                  </div>}
                 </td></tr>
               )}
             </tbody>
@@ -116,9 +135,9 @@ async function AnimalWorkspace({
         </div>
         <p className="mt-2 text-xs text-muted">The list shows the 100 most recently registered animals. Scroll horizontally on smaller screens to see all columns.</p>
 
-        <section className="mt-8" aria-label="Register an animal">
+        {canRegisterAnimals && <section id="register-animal" className="mt-8 scroll-mt-32" aria-label="Register an animal">
           <AnimalRegistrationForm breeds={breeds} />
-        </section>
+        </section>}
       </>
     );
 }
@@ -129,14 +148,10 @@ export default function AnimalsPage({
   searchParams: Promise<{ q?: string | string[] }>;
 }) {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-      <header className="mb-8 flex items-center justify-between gap-4">
-        <Link href="/" className="text-sm font-semibold text-forest-dark hover:text-forest">Smart Dairy Farm</Link>
-        <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">Animal management</span>
-      </header>
-      <div className="mb-7">
-        <h1 className="text-3xl font-semibold tracking-tight text-forest-dark sm:text-4xl">Animals</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted sm:text-base">Keep herd records organized and easy to find.</p>
+    <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-9 lg:px-8">
+      <div className="mb-6 flex items-end justify-between gap-3">
+        <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage">Farm workspace</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-forest-dark sm:text-4xl">Animals</h1></div>
+        <span className="mb-1 hidden rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted sm:inline-flex">Animal management</span>
       </div>
       <Suspense fallback={<div className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">Loading farm records…</div>}>
         <AnimalWorkspace searchParams={searchParams} />

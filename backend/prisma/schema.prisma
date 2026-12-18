@@ -9,11 +9,7 @@ datasource db {
 
 enum FarmRole {
   OWNER
-  ADMIN
-  MANAGER
-  VETERINARIAN
-  WORKER
-  VIEWER
+  OPERATOR
 }
 
 enum AnimalSex {
@@ -101,6 +97,7 @@ model User {
   email        String   @unique
   passwordHash String
   isActive     Boolean  @default(true)
+  authVersion  Int      @default(0)
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
@@ -112,11 +109,22 @@ model User {
   @@map("users")
 }
 
+model LoginAttemptBucket {
+  keyHash         String   @id @db.Char(64) @map("key_hash")
+  failures        Int      @default(0)
+  windowStartedAt DateTime @default(now()) @db.Timestamptz(3) @map("window_started_at")
+  blockedUntil    DateTime? @db.Timestamptz(3) @map("blocked_until")
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3) @map("updated_at")
+
+  @@index([updatedAt])
+  @@map("login_attempt_buckets")
+}
+
 model UserFarmMembership {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
   farmId    String   @db.Uuid
-  role      FarmRole @default(WORKER)
+  role      FarmRole @default(OPERATOR)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 

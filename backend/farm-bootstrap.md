@@ -16,4 +16,4 @@ If a farm already exists but is inactive, activate it through a controlled admin
 
 ## Security note
 
-Authentication is not part of this initial module. The animal page and registration Server Action must therefore only be exposed in a trusted environment until authentication and farm membership authorization are implemented. Server-side farm scoping and validation prevent clients from choosing another farm, but they do not identify the person submitting a record.
+Animal and import web routes now require an active authenticated account and active membership in the sole active farm. Operations also check the member's role permission on the server. Continue to use this command only through a controlled administrative process; farm creation is not available in the public application.

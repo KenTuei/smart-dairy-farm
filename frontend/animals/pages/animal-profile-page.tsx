@@ -116,7 +116,7 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
     return <FarmConfigurationMessage message="More than one active farm is configured. This system supports one active farm at a time." />;
   }
 
-  const { animal, farmName, breed, parents, offspring } = profile;
+  const { animal, farmName, breed, parents, offspring, canEdit } = profile;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -134,12 +134,12 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
           {animal.name && <p className="mt-1 text-sm text-muted">{animal.animalCode}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Link
+          {canEdit && <Link
             href={`/animals/${animal.id}/edit`}
             className="inline-flex min-h-11 items-center justify-center rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark"
           >
             Edit animal
-          </Link>
+          </Link>}
           <span className="inline-flex w-fit shrink-0 rounded-full bg-sage-light px-3 py-1.5 text-sm font-semibold text-forest-dark">
             {statusLabels[animal.status]}
           </span>

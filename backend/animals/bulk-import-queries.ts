@@ -1,15 +1,16 @@
 import "server-only";
 
 import { z } from "zod";
-import { getFarmContext } from "@/backend/farms/farm-context";
 import { prisma } from "@/backend/db/prisma";
+import { authorizationFailureStatus, authorizeFarmPermission, importBatchFarmScope } from "@/backend/auth/authorization";
 
 export async function getImportHistory() {
+  const access = await authorizeFarmPermission("imports.read");
+  if (!access.authorized) return { status: authorizationFailureStatus(access.reason) };
   try {
-    const farm = await getFarmContext();
-    if (farm.status !== "ready") return { status: farm.status as "missing" | "multiple" };
+    const { farm } = access.context;
     const batches = await prisma.importBatch.findMany({
-      where: { farmId: farm.farm.id },
+      where: importBatchFarmScope(access.context),
       orderBy: { createdAt: "desc" },
       take: 100,
       select: {
@@ -25,23 +26,29 @@ export async function getImportHistory() {
         completedAt: true,
       },
     });
-    return { status: "ready" as const, farmName: farm.farm.name, batches };
+    return { status: "ready" as const, farmName: farm.name, batches };
   } catch {
     return { status: "error" as const };
   }
 }
 
 export async function getImportBatch(batchId: string) {
+  const access = await authorizeFarmPermission("imports.read");
+  if (!access.authorized) {
+    return access.reason === "farm-missing" ? { status: "missing" as const }
+      : access.reason === "farm-multiple" ? { status: "multiple" as const }
+        : access.reason === "unavailable" ? { status: "error" as const }
+          : { status: "not-found" as const };
+  }
   if (!z.uuid().safeParse(batchId).success) return { status: "not-found" as const };
   try {
-    const farm = await getFarmContext();
-    if (farm.status !== "ready") return { status: farm.status as "missing" | "multiple" };
+    const { farm } = access.context;
     const batch = await prisma.importBatch.findFirst({
-      where: { id: batchId, farmId: farm.farm.id },
+      where: importBatchFarmScope(access.context, batchId),
       include: { rows: { orderBy: { rowNumber: "asc" } } },
     });
     return batch
-      ? { status: "ready" as const, batch, farmName: farm.farm.name }
+      ? { status: "ready" as const, batch, farmName: farm.name }
       : { status: "not-found" as const };
   } catch {
     return { status: "error" as const };

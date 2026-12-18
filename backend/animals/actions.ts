@@ -6,6 +6,7 @@ import { animalRegistrationSchema } from "@/backend/animals/animal-registration-
 import type { AnimalFormState } from "@/backend/animals/animal-form-state";
 import { getFarmContext } from "@/backend/farms/farm-context";
 import { prisma } from "@/backend/db/prisma";
+import { isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
 
 const textField = (formData: FormData, key: string) => {
   const value = formData.get(key);
@@ -123,6 +124,14 @@ export async function registerAnimal(
     };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      if (isActiveIdentifierUniqueViolation(error)) {
+        return {
+          success: false,
+          message: "That identifier was just registered to another animal on this farm. Use a different identifier.",
+          fieldErrors: { identifierValue: ["Use a unique identifier value."] },
+          resetKey: previousState.resetKey,
+        };
+      }
       return {
         success: false,
         message: "That animal code is already in use on this farm.",
@@ -332,6 +341,14 @@ export async function updateAnimal(
     };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      if (isActiveIdentifierUniqueViolation(error)) {
+        return {
+          success: false,
+          message: "That identifier was just registered to another animal on this farm.",
+          fieldErrors: { identifierValue: ["Use a unique identifier value."] },
+          resetKey: previousState.resetKey,
+        };
+      }
       return {
         success: false,
         message: "That animal code is already in use on this farm.",

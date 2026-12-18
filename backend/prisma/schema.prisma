@@ -192,6 +192,7 @@ model AnimalIdentifier {
   farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
   animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
 
+  // Active case-insensitive uniqueness is enforced by raw SQL migration because Prisma cannot represent a partial expression unique index.
   @@index([farmId, identifierType, value])
   @@index([animalId, validTo])
   @@map("animal_identifiers")
@@ -245,7 +246,7 @@ model AnimalStatusHistory {
 model ImportBatch {
   id                String         @id @default(uuid()) @db.Uuid
   farmId            String         @db.Uuid
-  uploadedByUserId  String         @db.Uuid
+  uploadedByUserId  String?        @db.Uuid
   confirmedByUserId String?        @db.Uuid
   fileType          ImportFileType
   originalFilename  String
@@ -262,7 +263,7 @@ model ImportBatch {
   updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
 
   farm        Farm        @relation(fields: [farmId], references: [id], onDelete: Restrict)
-  uploadedBy  User        @relation("ImportUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  uploadedBy  User?       @relation("ImportUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
   confirmedBy User?       @relation("ImportConfirmer", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
   rows        ImportRow[]
 

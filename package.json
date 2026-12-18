@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:animals:bulk": "node scripts/test-bulk-import.cjs",
+    "test:animals:bulk:integration": "node scripts/test-bulk-import-integration.cjs",
     "farm:bootstrap": "node --env-file-if-exists=.env backend/scripts/bootstrap-farm.mjs"
   },
   "dependencies": {

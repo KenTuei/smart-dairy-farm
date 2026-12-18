@@ -7,6 +7,14 @@ export const animalSourceOptions = [
   "TRANSFERRED_IN",
   "OTHER",
 ] as const;
+export const animalStatusOptions = [
+  "ACTIVE",
+  "SOLD",
+  "DECEASED",
+  "TRANSFERRED",
+  "MISSING",
+  "CULLED",
+] as const;
 export const identifierTypeOptions = [
   "EAR_TAG",
   "RFID",
@@ -32,6 +40,14 @@ export const animalRegistrationSchema = z
     identifierValue: z.string().trim().max(100).optional(),
   })
   .superRefine((values, context) => {
+    if (values.dateOfBirth && values.dateAcquired && values.dateAcquired < values.dateOfBirth) {
+      context.addIssue({
+        code: "custom",
+        message: "Acquisition date cannot be earlier than date of birth.",
+        path: ["dateAcquired"],
+      });
+    }
+
     if (Boolean(values.identifierType) !== Boolean(values.identifierValue)) {
       context.addIssue({
         code: "custom",

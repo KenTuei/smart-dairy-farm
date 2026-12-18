@@ -52,7 +52,10 @@ async function AnimalWorkspace({
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage">{farmName}</p>
             <h2 className="mt-1 text-xl font-semibold tracking-tight text-forest-dark">Registered animals</h2>
           </div>
-          <p className="text-sm text-muted">{animals.length === 100 ? "Latest 100 records" : `${animals.length} ${animals.length === 1 ? "animal" : "animals"}`}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/animals/import" className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-surface px-3.5 text-sm font-semibold text-forest hover:bg-surface-muted">Bulk import</Link>
+            <p className="text-sm text-muted">{animals.length === 100 ? "Latest 100 records" : `${animals.length} ${animals.length === 1 ? "animal" : "animals"}`}</p>
+          </div>
         </div>
 
         <form action="/animals" method="get" role="search" className="mb-4 flex flex-col gap-2 sm:flex-row">

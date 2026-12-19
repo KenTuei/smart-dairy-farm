@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Beef, ClipboardList, FileUp, History, LayoutDashboard, Leaf } from "lucide-react";
+import { Beef, ClipboardList, FileUp, History, LayoutDashboard, Leaf, Users } from "lucide-react";
 import { authorizationFailureMessage, getFarmAuthorization, hasFarmPermission } from "@/backend/auth/authorization";
 import { LogoutButton } from "@/frontend/auth/logout-button";
 
@@ -27,6 +27,7 @@ export async function FarmWorkspaceLayout({ children }: { children: ReactNode })
     { href: "/animals#register-animal", label: "Register animal", permission: "animals.register" as const, icon: ClipboardList },
     { href: "/animals/import", label: "Bulk registration", permission: "animals.import" as const, icon: FileUp },
     { href: "/animals/imports", label: "Import history", permission: "imports.read" as const, icon: History },
+    { href: "/operators", label: "Operators", permission: "memberships.manageOperators" as const, icon: Users },
   ].filter((item) => hasFarmPermission(context.role, item.permission));
 
   return (

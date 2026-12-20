@@ -12,8 +12,8 @@ const foreignAnimalId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const episodeId = "33333333-3333-4333-8333-333333333333";
 const treatmentId = "55555555-5555-4555-8555-555555555555";
 
-const state: { role: "OWNER" | "OPERATOR"; allowed: boolean; calls: { model: string; args: any }[] } = {
-  role: "OWNER", allowed: true, calls: [],
+const state: { role: "OWNER" | "OPERATOR"; allowed: boolean; calls: { model: string; args: any }[]; created: { model: string; data: any }[]; audits: any[]; failAudit: boolean; nextId: number } = {
+  role: "OWNER", allowed: true, calls: [], created: [], audits: [], failAudit: false, nextId: 0,
 };
 
 const animals = [
@@ -31,6 +31,27 @@ const fixtureRows: Record<string, any[]> = {
 };
 
 const prisma: Record<string, any> = {
+  $transaction: async (callback: (transaction: any) => Promise<any>, options: any) => {
+    assert.equal(options?.isolationLevel, "Serializable", "health creation uses serializable transactions");
+    const createdStart = state.created.length;
+    const auditStart = state.audits.length;
+    const fixtureLengths = Object.fromEntries(Object.entries(fixtureRows).map(([model, rows]) => [model, rows.length]));
+    try {
+      return await callback(prisma);
+    } catch (error) {
+      state.created.splice(createdStart);
+      state.audits.splice(auditStart);
+      for (const [model, length] of Object.entries(fixtureLengths)) fixtureRows[model].splice(length);
+      throw error;
+    }
+  },
+  auditLog: {
+    create: async ({ data }: any) => {
+      if (state.failAudit) throw new Error("simulated audit outage");
+      state.audits.push(data);
+      return data;
+    },
+  },
   animal: {
     findFirst: async ({ where }: any) => {
       state.calls.push({ model: "animal", args: { where } });
@@ -40,6 +61,12 @@ const prisma: Record<string, any> = {
 };
 for (const model of Object.keys(fixtureRows)) {
   prisma[model] = {
+    create: async ({ data }: any) => {
+      const row = { id: `created-${++state.nextId}`, ...data, createdAt: new Date(), deletedAt: null };
+      state.created.push({ model, data: row });
+      fixtureRows[model].push(row);
+      return { id: row.id };
+    },
     findMany: async (args: any) => {
       state.calls.push({ model, args });
       assert.equal(args.where.farmId, farmId, `${model} list is scoped to the authenticated farm`);
@@ -72,10 +99,12 @@ for (const model of Object.keys(fixtureRows)) {
 ModuleLoader._load = function (request, parent, isMain, options) {
   if (request === "server-only") return {};
   if (request === "@/backend/db/prisma") return { prisma };
+  if (request === "@prisma/client") return { Prisma: { TransactionIsolationLevel: { Serializable: "Serializable" } } };
+  if (request === "next/cache") return { revalidatePath: () => undefined };
   if (request === "@/backend/auth/authorization") {
     return {
       authorizeFarmPermission: async (permission: string) => {
-        assert.equal(permission, "health.read", "health queries use the central health read permission");
+        assert.ok(permission === "health.read" || permission === "health.records.create", "health operations use centralized read/create permissions");
         return state.allowed
           ? { authorized: true, context: { farm: { id: farmId, name: "JTUEI FARM" }, user: { id: "user", fullName: "Operator", email: "private@example.test" }, role: state.role } }
           : { authorized: false, reason: "anonymous" };
@@ -224,8 +253,74 @@ export async function runHealthTests() {
   assert.equal(foreignEpisode.status, "not-found", "cross-farm episode access is concealed as not found");
   assert.equal((await queries.getHealthEpisodeList({ farmId: otherFarmId })).status, "invalid-input", "browser farm identifiers are not accepted");
 
+  const actions = require("@/backend/health/actions");
+  const makeForm = (values: Record<string, string>) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(values)) form.set(key, value);
+    return form;
+  };
+  const validActionInputs = [
+    [actions.createAnimalHealthEpisode, { animalId, observedAt: "2026-06-15T08:00:00Z", symptoms: "Observed symptoms" }],
+    [actions.createVeterinaryVisit, { animalId, healthEpisodeId: episodeId, visitedAt: "2026-06-15T08:00:00Z", findings: "Provider findings" }],
+    [actions.createHealthTreatment, { animalId, healthEpisodeId: episodeId, treatmentName: "Supportive care", startDate: "2026-06-15" }],
+    [actions.createTreatmentAdministration, { animalId, treatmentId, administeredAt: "2026-06-15T08:00:00Z" }],
+    [actions.createPreventiveCareRecord, { animalId, careType: "VACCINATION", administeredAt: "2026-06-15T08:00:00Z" }],
+    [actions.createHealthFollowUp, { animalId, healthEpisodeId: episodeId, scheduledAt: "2026-06-16T08:00:00Z" }],
+  ] as const;
+  state.role = "OWNER";
+  state.allowed = true;
+  state.created = [];
+  state.audits = [];
+  for (let index = 0; index < validActionInputs.length; index += 1) {
+    const [action, input] = validActionInputs[index];
+    const result = await action({ success: false, message: "" }, makeForm(input));
+    assert.equal(result.success, true, `OWNER can create health record type ${index + 1}: ${result.message}`);
+    const created = state.created.at(-1)!;
+    const audit = state.audits.at(-1)!;
+    assert.equal(created.data.farmId, farmId, "farm attribution comes from authenticated context");
+    assert.equal(created.data.animalId, animalId);
+    assert.equal(created.data.reportedByUserId ?? created.data.submittedByUserId ?? created.data.administeredByUserId, "user", "submitter attribution comes from authenticated context");
+    assert.equal(audit.farmId, farmId);
+    assert.equal(audit.actorUserId, "user");
+    assert.equal(audit.entityId, result.recordId);
+  }
+  const episodeCreation = state.created.find((entry) => entry.model === "animalHealthEpisode")!;
+  assert.equal(episodeCreation.data.status, undefined, "optional status uses the database default when omitted");
+  assert.equal(JSON.stringify(state.created).includes("forged"), false, "created records contain no forged attribution");
+
+  state.role = "OPERATOR";
+  const operatorResult = await actions.createPreventiveCareRecord({ success: false, message: "" }, makeForm({ animalId, careType: "DEWORMING", administeredAt: "2026-06-17T08:00:00Z" }));
+  assert.equal(operatorResult.success, true, "OPERATOR can create health records");
+
+  assert.equal((await actions.createAnimalHealthEpisode({ success: false, message: "" }, makeForm({ animalId: "invalid", observedAt: "bad", symptoms: "" }))).success, false, "invalid data is rejected");
+  assert.equal((await actions.createAnimalHealthEpisode({ success: false, message: "" }, makeForm({ animalId: foreignAnimalId, observedAt: "2026-06-15T08:00:00Z", symptoms: "Other farm" }))).success, false, "cross-farm animal IDs are rejected");
+  assert.equal((await actions.createAnimalHealthEpisode({ success: false, message: "" }, makeForm({ animalId, observedAt: "2026-06-15T08:00:00Z", symptoms: "Forged", farmId: otherFarmId }))).success, false, "client-supplied farm IDs are rejected");
+  assert.equal((await actions.createAnimalHealthEpisode({ success: false, message: "" }, makeForm({ animalId, observedAt: "2026-06-15T08:00:00Z", symptoms: "Forged", userId: "other-user" }))).success, false, "client-supplied user IDs are rejected");
+
+  fixtureRows.animalHealthEpisode.push(
+    { id: "cross-animal-episode", farmId, animalId: otherAnimalId, deletedAt: null },
+    { id: "foreign-farm-episode", farmId: otherFarmId, animalId, deletedAt: null },
+    { id: "deleted-episode", farmId, animalId, deletedAt: new Date() },
+  );
+  fixtureRows.healthTreatment.push({ id: "deleted-treatment", farmId, animalId, deletedAt: new Date() });
+  assert.equal((await actions.createVeterinaryVisit({ success: false, message: "" }, makeForm({ animalId, healthEpisodeId: "cross-animal-episode", visitedAt: "2026-06-15T08:00:00Z", findings: "Wrong animal" }))).success, false, "cross-animal parent links are rejected");
+  assert.equal((await actions.createVeterinaryVisit({ success: false, message: "" }, makeForm({ animalId, healthEpisodeId: "foreign-farm-episode", visitedAt: "2026-06-15T08:00:00Z", findings: "Wrong farm" }))).success, false, "cross-farm parent links are rejected");
+  assert.equal((await actions.createHealthTreatment({ success: false, message: "" }, makeForm({ animalId, healthEpisodeId: "deleted-episode", treatmentName: "Invalid parent", startDate: "2026-06-15" }))).success, false, "soft-deleted episode parents are rejected");
+  assert.equal((await actions.createTreatmentAdministration({ success: false, message: "" }, makeForm({ animalId, treatmentId: "deleted-treatment", administeredAt: "2026-06-15T08:00:00Z" }))).success, false, "soft-deleted treatment parents are rejected");
+
+  const createdBeforeAuditFailure = state.created.length;
+  const auditCountBeforeFailure = state.audits.length;
+  state.failAudit = true;
+  const auditFailure = await actions.createPreventiveCareRecord({ success: false, message: "" }, makeForm({ animalId, careType: "OTHER", administeredAt: "2026-06-18T08:00:00Z" }));
+  state.failAudit = false;
+  assert.equal(auditFailure.success, false, "audit failure is reported as a failed write");
+  assert.equal(state.created.length, createdBeforeAuditFailure, "transaction rollback removes a record when its audit cannot be written");
+  assert.equal(state.audits.length, auditCountBeforeFailure);
+
   state.allowed = false;
   state.calls = [];
+  const deniedCreate = await actions.createAnimalHealthEpisode({ success: false, message: "" }, makeForm({ animalId, observedAt: "2026-06-15T08:00:00Z", symptoms: "Denied" }));
+  assert.equal(deniedCreate.success, false, "anonymous users cannot create health records");
   assert.equal((await queries.getHealthEpisodeList()).status, "denied", "anonymous users cannot read health records");
   assert.equal(state.calls.length, 0, "denied requests do not query health or animal records");
 }

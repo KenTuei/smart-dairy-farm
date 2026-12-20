@@ -15,14 +15,20 @@ const rawRow = (overrides: Partial<AnimalImportRaw> = {}): AnimalImportRaw => ({
   dam_animal_code: "", sire_animal_code: "", notes: "", ...overrides,
 });
 
-function mockDatabase(options: { animals?: { id: string; animalCode: string; sex: "FEMALE" | "MALE" }[]; identifiers?: { identifierType: "EAR_TAG"; value: string }[]; breeds?: { id: string; name: string }[] } = {}) {
+function mockDatabase(options: { animals?: { id: string; animalCode: string; sex: "FEMALE" | "MALE" }[]; identifiers?: { identifierType: "EAR_TAG"; value: string }[]; breeds?: { id: string; name: string; isActive?: boolean }[] } = {}) {
   const farms: string[] = [];
+  const breedFilters: { farmId: string; isActive?: boolean }[] = [];
   const database = {
     animal: { findMany: async ({ where }: { where: { farmId: string } }) => { farms.push(where.farmId); return options.animals ?? []; } },
     animalIdentifier: { findMany: async ({ where }: { where: { farmId: string } }) => { farms.push(where.farmId); return options.identifiers ?? []; } },
-    breed: { findMany: async ({ where }: { where: { farmId: string } }) => { farms.push(where.farmId); return where.farmId === "farm-a" ? options.breeds ?? [{ id: "breed-1", name: "Holstein" }] : []; } },
+    breed: { findMany: async ({ where }: { where: { farmId: string; isActive?: boolean } }) => {
+      farms.push(where.farmId);
+      breedFilters.push(where);
+      const candidates = options.breeds ?? [{ id: "breed-1", name: "Holstein", isActive: true }];
+      return where.farmId === "farm-a" ? candidates.filter((breed) => where.isActive !== true || breed.isActive !== false) : [];
+    } },
   };
-  return { database: database as unknown as Prisma.TransactionClient, farms };
+  return { database: database as unknown as Prisma.TransactionClient, farms, breedFilters };
 }
 
 export async function runBulkImportTests() {
@@ -152,6 +158,14 @@ export async function runBulkImportTests() {
     ], database);
     assert.match(checked[0].issues.map((issue) => issue.message).join(" "), /dateOfBirth/i);
     assert.match(checked[1].issues.map((issue) => issue.message).join(" "), /not an active breed/i);
+  });
+
+  await run("inactive breeds are not accepted for new bulk registrations", async () => {
+    const { database, breedFilters } = mockDatabase({ breeds: [{ id: "inactive-breed", name: "Holstein", isActive: false }] });
+    const [checked] = await validateAnimalImportRows("farm-a", [{ rowNumber: 2, raw: rawRow() }], database);
+    assert.equal(breedFilters[0].isActive, true, "bulk validation queries only active farm breeds");
+    assert.match(checked.issues.map((issue) => issue.message).join(" "), /not an active breed/i);
+    assert.equal(checked.input, undefined);
   });
 
   await run("reject ambiguous case-insensitive breed matches", async () => {

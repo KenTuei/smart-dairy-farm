@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { animalRegistrationSchema } from "@/backend/animals/animal-registration-schema";
+import { lockBreedCatalogue } from "@/backend/animals/breed-catalogue-lock";
 import type { AnimalFormState } from "@/backend/animals/animal-form-state";
 import { prisma } from "@/backend/db/prisma";
 import { isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
@@ -49,67 +50,56 @@ export async function registerAnimal(
     const { farm } = access.context;
 
     const input = parsed.data;
-    if (input.breedId) {
-      const breed = await prisma.breed.findFirst({
-        where: { id: input.breedId, farmId: farm.id, isActive: true },
-        select: { id: true },
-      });
-      if (!breed) {
-        return {
-          success: false,
-          message: "The selected breed is not available for this farm.",
-          resetKey: previousState.resetKey,
-        };
+    const result = await prisma.$transaction(async (transaction) => {
+      if (input.breedId) {
+        await lockBreedCatalogue(transaction, farm.id);
+        const breed = await transaction.breed.findFirst({
+          where: { id: input.breedId, farmId: farm.id, isActive: true },
+          select: { id: true },
+        });
+        if (!breed) return { kind: "invalid-breed" as const };
       }
-    }
 
-    if (input.identifierValue && input.identifierType) {
-      const identifierExists = await prisma.animalIdentifier.findFirst({
-        where: {
+      if (input.identifierValue && input.identifierType) {
+        const identifierExists = await transaction.animalIdentifier.findFirst({
+          where: {
+            farmId: farm.id,
+            identifierType: input.identifierType,
+            value: { equals: input.identifierValue, mode: "insensitive" },
+            validTo: null,
+          },
+          select: { id: true },
+        });
+        if (identifierExists) return { kind: "duplicate-identifier" as const };
+      }
+
+      const animal = await transaction.animal.create({
+        data: {
           farmId: farm.id,
-          identifierType: input.identifierType,
-          value: { equals: input.identifierValue, mode: "insensitive" },
-          validTo: null,
+          animalCode: input.animalCode,
+          name: input.name || null,
+          sex: input.sex,
+          dateOfBirth: input.dateOfBirth ? new Date(`${input.dateOfBirth}T00:00:00.000Z`) : null,
+          dateAcquired: input.dateAcquired ? new Date(`${input.dateAcquired}T00:00:00.000Z`) : null,
+          source: input.source,
+          breedId: input.breedId ?? null,
+          color: input.color || null,
+          notes: input.notes || null,
+          identifiers: input.identifierValue && input.identifierType
+            ? { create: { farmId: farm.id, identifierType: input.identifierType, value: input.identifierValue, isPrimary: true } }
+            : undefined,
         },
         select: { id: true },
       });
-      if (identifierExists) {
-        return {
-          success: false,
-          message: "That identifier is already registered to an animal on this farm.",
-          fieldErrors: { identifierValue: ["Use a unique identifier value."] },
-          resetKey: previousState.resetKey,
-        };
-      }
-    }
+      return { kind: "created" as const, animalId: animal.id };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-    await prisma.animal.create({
-      data: {
-        farmId: farm.id,
-        animalCode: input.animalCode,
-        name: input.name || null,
-        sex: input.sex,
-        dateOfBirth: input.dateOfBirth ? new Date(`${input.dateOfBirth}T00:00:00.000Z`) : null,
-        dateAcquired: input.dateAcquired
-          ? new Date(`${input.dateAcquired}T00:00:00.000Z`)
-          : null,
-        source: input.source,
-        breedId: input.breedId ?? null,
-        color: input.color || null,
-        notes: input.notes || null,
-        identifiers:
-          input.identifierValue && input.identifierType
-            ? {
-                create: {
-                  farmId: farm.id,
-                  identifierType: input.identifierType,
-                  value: input.identifierValue,
-                  isPrimary: true,
-                },
-              }
-            : undefined,
-      },
-    });
+    if (result.kind === "invalid-breed") {
+      return { success: false, message: "The selected breed is not active and available for this farm.", resetKey: previousState.resetKey };
+    }
+    if (result.kind === "duplicate-identifier") {
+      return { success: false, message: "That identifier is already registered to an animal on this farm.", fieldErrors: { identifierValue: ["Use a unique identifier value."] }, resetKey: previousState.resetKey };
+    }
 
     revalidatePath("/animals");
     return {
@@ -206,6 +196,7 @@ export async function updateAnimal(
       if (duplicateCode) return { kind: "duplicate-code" as const };
 
       if (input.breedId) {
+        await lockBreedCatalogue(transaction, farm.id);
         const breed = await transaction.breed.findFirst({
           where: {
             id: input.breedId,

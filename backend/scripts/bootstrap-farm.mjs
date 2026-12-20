@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { createFirstFarmWithStandardBreeds } from "./farm-bootstrap-core.mjs";
 
 const args = process.argv.slice(2);
 const getArgument = (name) => {
@@ -25,15 +26,14 @@ if (!process.env.DATABASE_URL) {
 const prisma = new PrismaClient();
 
 try {
-  const existingFarmCount = await prisma.farm.count();
-  if (existingFarmCount > 0) {
+  const result = await createFirstFarmWithStandardBreeds(prisma, { name, slug });
+  if (!result.created) {
     console.error(
-      `Bootstrap stopped: ${existingFarmCount} farm record(s) already exist. This command only creates the first farm.`,
+      `Bootstrap stopped: ${result.existingFarmCount} farm record(s) already exist. This command only creates the first farm.`,
     );
     process.exitCode = 1;
   } else {
-    const farm = await prisma.farm.create({ data: { name, slug } });
-    console.log(`Created the initial active farm: ${farm.name} (${farm.id}).`);
+    console.log(`Created the initial active farm and standard breed catalogue: ${result.farm.name} (${result.farm.id}).`);
   }
 } catch {
   console.error("Farm bootstrap failed. Check the database connection and unique slug.");

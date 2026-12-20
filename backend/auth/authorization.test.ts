@@ -33,8 +33,8 @@ export function runAuthorizationTests() {
   assert.equal(resolveFarmAuthorization("user-a", farmContext, { ...member, user: { ...member.user, id: "user-b" } }).status, "membership-required");
 
   const expectedPermissions: Record<FarmRole, string[]> = {
-    OWNER: ["dashboard.read", "farm.records.read", "operational.records.create", "operational.records.edit", "operational.records.delete", "operational.records.correct", "memberships.manageOperators", "farm.configure", "farm.breeds.manage", "animals.read", "animals.register", "animals.edit", "animals.import", "imports.read"],
-    OPERATOR: ["dashboard.read", "farm.records.read", "operational.records.create", "animals.read"],
+    OWNER: ["dashboard.read", "farm.records.read", "operational.records.create", "operational.records.edit", "operational.records.delete", "operational.records.correct", "health.read", "health.records.create", "health.records.correct", "health.records.delete", "memberships.manageOperators", "farm.configure", "farm.breeds.manage", "animals.read", "animals.register", "animals.edit", "animals.import", "imports.read"],
+    OPERATOR: ["dashboard.read", "farm.records.read", "operational.records.create", "animals.read", "health.read", "health.records.create"],
   };
   for (const role of Object.keys(expectedPermissions) as FarmRole[]) {
     assert.deepEqual([...FARM_ROLE_PERMISSIONS[role]].sort(), [...expectedPermissions[role]].sort(), `${role} permissions`);
@@ -48,6 +48,14 @@ export function runAuthorizationTests() {
   assert.equal(hasFarmPermission("OPERATOR", "operational.records.correct"), false);
   assert.equal(hasFarmPermission("OWNER", "operational.records.delete"), true, "owners can delete farm records");
   assert.equal(hasFarmPermission("OPERATOR", "operational.records.delete"), false, "operators cannot delete farm records");
+  assert.equal(hasFarmPermission("OWNER", "health.read"), true);
+  assert.equal(hasFarmPermission("OPERATOR", "health.read"), true, "operators can read farm health records");
+  assert.equal(hasFarmPermission("OWNER", "health.records.create"), true);
+  assert.equal(hasFarmPermission("OPERATOR", "health.records.create"), true, "operators can record operational health data");
+  assert.equal(hasFarmPermission("OWNER", "health.records.correct"), true);
+  assert.equal(hasFarmPermission("OPERATOR", "health.records.correct"), false, "operators cannot correct submitted health records");
+  assert.equal(hasFarmPermission("OWNER", "health.records.delete"), true);
+  assert.equal(hasFarmPermission("OPERATOR", "health.records.delete"), false, "operators cannot delete health records");
   assert.equal(hasFarmPermission("OWNER", "animals.register"), true);
   assert.equal(hasFarmPermission("OPERATOR", "animals.register"), false, "operators cannot register cows");
   assert.equal(hasFarmPermission("OWNER", "animals.edit"), true);

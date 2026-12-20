@@ -8,6 +8,10 @@ export type FarmPermission =
   | "operational.records.edit"
   | "operational.records.delete"
   | "operational.records.correct"
+  | "health.read"
+  | "health.records.create"
+  | "health.records.correct"
+  | "health.records.delete"
   | "memberships.manageOperators"
   | "farm.configure"
   | "farm.breeds.manage"
@@ -20,11 +24,12 @@ export type FarmPermission =
 export const FARM_ROLE_PERMISSIONS: Record<FarmRole, readonly FarmPermission[]> = {
   OWNER: [
     "dashboard.read", "farm.records.read", "operational.records.create", "operational.records.edit", "operational.records.delete", "operational.records.correct",
+    "health.read", "health.records.create", "health.records.correct", "health.records.delete",
     "memberships.manageOperators", "farm.configure", "farm.breeds.manage", "animals.read", "animals.register",
     "animals.edit", "animals.import", "imports.read",
   ],
   OPERATOR: [
-    "dashboard.read", "farm.records.read", "operational.records.create", "animals.read",
+    "dashboard.read", "farm.records.read", "operational.records.create", "animals.read", "health.read", "health.records.create",
   ],
 };
 

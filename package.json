@@ -10,6 +10,7 @@
     "test:animals:bulk": "node scripts/test-bulk-import.cjs",
     "test:animals:bulk:integration": "node scripts/test-bulk-import-integration.cjs",
     "test:dashboard": "node scripts/test-dashboard.cjs",
+    "test:health": "node scripts/test-health.cjs",
     "test:milk": "node scripts/test-milk.cjs",
     "test:operators": "node scripts/test-operators.cjs",
     "farm:bootstrap": "node --env-file-if-exists=.env backend/scripts/bootstrap-farm.mjs",

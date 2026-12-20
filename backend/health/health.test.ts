@@ -1,0 +1,231 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Tests load the real health query module behind isolated dependency doubles. */
+/* eslint-disable @typescript-eslint/no-explicit-any -- Lightweight Prisma doubles record scopes and return controlled fixtures. */
+import assert from "node:assert/strict";
+
+const ModuleLoader = require("node:module") as typeof import("node:module") & { _load: (...args: any[]) => any };
+const originalLoad = ModuleLoader._load;
+const farmId = "11111111-1111-4111-8111-111111111111";
+const otherFarmId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const animalId = "22222222-2222-4222-8222-222222222222";
+const otherAnimalId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const foreignAnimalId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const episodeId = "33333333-3333-4333-8333-333333333333";
+const treatmentId = "55555555-5555-4555-8555-555555555555";
+
+const state: { role: "OWNER" | "OPERATOR"; allowed: boolean; calls: { model: string; args: any }[] } = {
+  role: "OWNER", allowed: true, calls: [],
+};
+
+const animals = [
+  { id: animalId, farmId, animalCode: "JF-001", name: "Kijani", status: "SOLD" },
+  { id: otherAnimalId, farmId, animalCode: "JF-002", name: "Maua", status: "ACTIVE" },
+  { id: foreignAnimalId, farmId: otherFarmId, animalCode: "OTHER-1", name: null, status: "ACTIVE" },
+];
+const fixtureRows: Record<string, any[]> = {
+  animalHealthEpisode: [{ id: episodeId, farmId, animalId, observedAt: new Date("2026-06-10T08:00:00Z"), deletedAt: null, status: "OPEN" }],
+  veterinaryVisit: [{ id: "visit", farmId, animalId, healthEpisodeId: episodeId, visitedAt: new Date("2026-06-11T08:00:00Z"), deletedAt: null }],
+  healthTreatment: [{ id: treatmentId, farmId, animalId, healthEpisodeId: episodeId, startDate: new Date("2026-06-11T00:00:00Z"), deletedAt: null }],
+  treatmentAdministration: [{ id: "administration", farmId, animalId, treatmentId, administeredAt: new Date("2026-06-12T08:00:00Z"), deletedAt: null }],
+  preventiveCareRecord: [{ id: "preventive", farmId, animalId, administeredAt: new Date("2026-06-13T08:00:00Z"), nextDueAt: new Date("2026-12-13T08:00:00Z"), deletedAt: null }],
+  healthFollowUp: [{ id: "follow-up", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date("2026-06-14T08:00:00Z"), deletedAt: null }],
+};
+
+const prisma: Record<string, any> = {
+  animal: {
+    findFirst: async ({ where }: any) => {
+      state.calls.push({ model: "animal", args: { where } });
+      return animals.find((animal) => animal.id === where.id && animal.farmId === where.farmId) ?? null;
+    },
+  },
+};
+for (const model of Object.keys(fixtureRows)) {
+  prisma[model] = {
+    findMany: async (args: any) => {
+      state.calls.push({ model, args });
+      assert.equal(args.where.farmId, farmId, `${model} list is scoped to the authenticated farm`);
+      assert.equal(args.where.deletedAt, null, `${model} list excludes soft-deleted rows`);
+      const rows = fixtureRows[model]
+        .filter((row) => row.farmId === args.where.farmId && row.deletedAt === null && (!args.where.animalId || row.animalId === args.where.animalId) &&
+          (!Object.hasOwn(args.where, "completedAt") || (args.where.completedAt === null ? row.completedAt == null : args.where.completedAt.not === null && row.completedAt != null)))
+        .sort((left, right) => {
+          for (const order of (Array.isArray(args.orderBy) ? args.orderBy : args.orderBy ? [args.orderBy] : [])) {
+            const [field, direction] = Object.entries(order)[0] as [string, "asc" | "desc"];
+            const a = left[field] instanceof Date ? left[field].getTime() : left[field];
+            const b = right[field] instanceof Date ? right[field].getTime() : right[field];
+            if (a < b) return direction === "asc" ? -1 : 1;
+            if (a > b) return direction === "asc" ? 1 : -1;
+          }
+          return 0;
+        });
+      const skip = args.skip ?? 0;
+      return rows.slice(skip, args.take === undefined ? undefined : skip + args.take);
+    },
+    findFirst: async (args: any) => {
+      const { where } = args;
+      state.calls.push({ model, args });
+      return fixtureRows[model].find((row) => row.id === where.id && row.farmId === where.farmId &&
+        (!where.animalId || row.animalId === where.animalId) && row.deletedAt === null) ?? null;
+    },
+  };
+}
+
+ModuleLoader._load = function (request, parent, isMain, options) {
+  if (request === "server-only") return {};
+  if (request === "@/backend/db/prisma") return { prisma };
+  if (request === "@/backend/auth/authorization") {
+    return {
+      authorizeFarmPermission: async (permission: string) => {
+        assert.equal(permission, "health.read", "health queries use the central health read permission");
+        return state.allowed
+          ? { authorized: true, context: { farm: { id: farmId, name: "JTUEI FARM" }, user: { id: "user", fullName: "Operator", email: "private@example.test" }, role: state.role } }
+          : { authorized: false, reason: "anonymous" };
+      },
+    };
+  }
+  return originalLoad.call(this, request, parent, isMain, options);
+};
+
+export async function runHealthTests() {
+  const validation = require("@/backend/health/validation");
+  const queries = require("@/backend/health/queries");
+  const episodeBase = { animalId, observedAt: "2026-06-10T08:00:00Z", symptoms: "Reduced appetite", severity: "MODERATE" };
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse(episodeBase).success, true);
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse({}).success, false, "episode required fields cannot be omitted");
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse({ ...episodeBase, animalId: "bad" }).success, false);
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse({ ...episodeBase, observedAt: "2026-06-10T08:00:00" }).success, false);
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse({ ...episodeBase, severity: "EXTREME" }).success, false);
+  assert.equal(validation.animalHealthEpisodeSchema.safeParse({ ...episodeBase, farmId, userId: "forged" }).success, false, "client farm and user IDs are rejected");
+
+  const visitBase = { animalId, healthEpisodeId: episodeId, visitedAt: "2026-06-11T09:30:00+03:00", providerName: "Dr. Vet", findings: "Examined" };
+  assert.equal(validation.veterinaryVisitSchema.safeParse(visitBase).success, true);
+  assert.equal(validation.veterinaryVisitSchema.safeParse({}).success, false, "visit required fields cannot be omitted");
+  assert.equal(validation.veterinaryVisitSchema.safeParse({ ...visitBase, healthEpisodeId: "invalid" }).success, false);
+  assert.equal(validation.veterinaryVisitSchema.safeParse({ ...visitBase, findings: "" }).success, false);
+
+  const treatmentBase = { animalId, treatmentName: "Supportive care", startDate: "2026-06-10" };
+  assert.equal(validation.healthTreatmentSchema.safeParse(treatmentBase).success, true);
+  assert.equal(validation.healthTreatmentSchema.safeParse({}).success, false, "treatment required fields cannot be omitted");
+  assert.equal(validation.healthTreatmentSchema.safeParse({ ...treatmentBase, endDate: "2026-06-09" }).success, false, "end date cannot precede start date");
+  assert.equal(validation.healthTreatmentSchema.safeParse({ ...treatmentBase, dosage: "2 ml" }).success, false, "medication details require a medication name");
+  assert.equal(validation.healthTreatmentSchema.safeParse({ ...treatmentBase, medicationName: "Medicine", dosage: "2 ml" }).success, true, "medication details are optional after naming medication");
+  assert.equal(validation.healthTreatmentSchema.safeParse({ ...treatmentBase, medicationName: "Medicine", dosage: "-2 ml" }).success, false, "negative dosage is rejected");
+
+  const administrationBase = { animalId, treatmentId: episodeId, administeredAt: "2026-06-12T08:00:00Z", dose: "1 dose" };
+  assert.equal(validation.treatmentAdministrationSchema.safeParse(administrationBase).success, true);
+  assert.equal(validation.treatmentAdministrationSchema.safeParse({}).success, false, "administration required fields cannot be omitted");
+  assert.equal(validation.treatmentAdministrationSchema.safeParse({ ...administrationBase, treatmentId: "bad" }).success, false);
+  assert.equal(validation.treatmentAdministrationSchema.safeParse({ ...administrationBase, administeredAt: "2026-06-12" }).success, false);
+  assert.equal(validation.treatmentAdministrationSchema.safeParse({ ...administrationBase, dose: "-1 ml" }).success, false);
+
+  const preventiveBase = { animalId, careType: "VACCINATION", administeredAt: "2026-06-10T08:00:00Z", nextDueAt: "2026-12-10T08:00:00Z" };
+  assert.equal(validation.preventiveCareRecordSchema.safeParse(preventiveBase).success, true);
+  assert.equal(validation.preventiveCareRecordSchema.safeParse({}).success, false, "preventive-care required fields cannot be omitted");
+  assert.equal(validation.preventiveCareRecordSchema.safeParse({ ...preventiveBase, nextDueAt: "2026-06-09T08:00:00Z" }).success, false);
+  assert.equal(validation.preventiveCareRecordSchema.safeParse({ ...preventiveBase, careType: "MEDICINE" }).success, false);
+
+  const followUpBase = { animalId, healthEpisodeId: episodeId, scheduledAt: "2026-06-15T08:00:00Z" };
+  assert.equal(validation.healthFollowUpSchema.safeParse(followUpBase).success, true);
+  assert.equal(validation.healthFollowUpSchema.safeParse({}).success, false, "follow-up required fields cannot be omitted");
+  assert.equal(validation.healthFollowUpSchema.safeParse({ ...followUpBase, outcome: "RECOVERED" }).success, false, "an outcome requires completion time");
+  assert.equal(validation.healthFollowUpSchema.safeParse({ ...followUpBase, completedAt: "2026-06-15T08:30:00Z", outcome: "RECOVERED" }).success, true);
+  assert.equal(validation.healthFollowUpSchema.safeParse({ ...followUpBase, outcome: "DIAGNOSED" }).success, false);
+  assert.equal(validation.healthListOptionsSchema.safeParse({ page: 0 }).success, false);
+  assert.equal(validation.healthListOptionsSchema.safeParse({ farmId }).success, false);
+
+  state.calls = [];
+  state.role = "OWNER";
+  for (const query of [
+    () => queries.getHealthEpisodeList({ animalId, page: 1 }),
+    () => queries.getVeterinaryVisitHistory({ animalId }),
+    () => queries.getTreatmentHistory({ animalId }),
+    () => queries.getTreatmentAdministrationHistory({ animalId }),
+    () => queries.getPreventiveCareHistory({ animalId }),
+    () => queries.getUpcomingPreventiveCare({ animalId }),
+    () => queries.getHealthFollowUpSchedule({ animalId }),
+    () => queries.getHealthFollowUpHistory({ animalId }),
+    () => queries.getAnimalHealthTimeline(animalId),
+  ]) {
+    const result = await query();
+    assert.equal(result.status, "ready");
+  }
+  assert.ok(state.calls.some((call) => call.model === "treatmentAdministration" && call.args.where.treatment?.deletedAt === null), "administration reads exclude administrations of deleted treatments");
+  assert.ok(state.calls.some((call) => call.model === "healthFollowUp" && call.args.where.completedAt === null), "follow-up schedule selects pending follow-ups");
+  const episodeListCall = state.calls.find((call) => call.model === "animalHealthEpisode" && call.args.where.animalId === animalId);
+  assert.equal(episodeListCall?.args.where.farmId, farmId);
+  assert.equal(episodeListCall?.args.where.deletedAt, null);
+  assert.equal(state.calls.some((call) => call.model === "animal" && call.args.where.status), false, "inactive animals remain readable in health history");
+
+  const sourceTimestampField: Record<string, string> = {
+    animalHealthEpisode: "observedAt", veterinaryVisit: "visitedAt", healthTreatment: "startDate",
+    treatmentAdministration: "administeredAt", preventiveCareRecord: "administeredAt", healthFollowUp: "scheduledAt",
+  };
+  const savedFixtureRows = Object.fromEntries(Object.entries(fixtureRows).map(([model, rows]) => [model, [...rows]]));
+  const timelineExpected: { id: string; kind: string; occurredAt: Date }[] = [];
+  for (const model of Object.keys(sourceTimestampField)) fixtureRows[model] = [];
+  for (let index = 0; index < 18; index += 1) {
+    const model = Object.keys(sourceTimestampField)[index % 6];
+    const id = `timeline-${String(index).padStart(2, "0")}`;
+    const occurredAt = new Date(Date.UTC(2026, 5, 20 - Math.floor(index / 2), 8));
+    const row = { id, farmId, animalId, deletedAt: null, [sourceTimestampField[model]]: occurredAt };
+    fixtureRows[model].push(row);
+    timelineExpected.push({ id, kind: ({ animalHealthEpisode: "episode", veterinaryVisit: "veterinary-visit", healthTreatment: "treatment", treatmentAdministration: "treatment-administration", preventiveCareRecord: "preventive-care", healthFollowUp: "follow-up" } as Record<string, string>)[model], occurredAt });
+  }
+  const expectedTimeline = [...timelineExpected].sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime() || left.id.localeCompare(right.id) || left.kind.localeCompare(right.kind));
+  const timelinePages = [];
+  for (const page of [1, 2, 3]) {
+    state.calls = [];
+    const result = await queries.getAnimalHealthTimeline(animalId, { page, pageSize: 4 });
+    assert.equal(result.status, "ready");
+    if (result.status !== "ready") continue;
+    assert.equal(result.data.events.length, 4);
+    assert.deepEqual(result.data.events.map((event: any) => event.record.id), expectedTimeline.slice((page - 1) * 4, page * 4).map((event) => event.id), `page ${page} is globally chronological with stable equal-time ordering`);
+    assert.ok(state.calls.filter((call) => call.model !== "animal").every((call) => call.args.take === page * 4 && call.args.skip === undefined), "each source fetches a bounded candidate prefix without per-source offset");
+    timelinePages.push(result.data.events);
+  }
+  const pageIds = timelinePages.flat().map((event: any) => event.record.id);
+  assert.equal(new Set(pageIds).size, pageIds.length, "timeline pages do not overlap");
+  assert.deepEqual(pageIds, expectedTimeline.slice(0, 12).map((event) => event.id), "timeline pages include every expected event once");
+  assert.equal((await queries.getAnimalHealthTimeline(animalId, { page: 11, pageSize: 4 })).status, "invalid-input", "excessive page numbers are rejected");
+  assert.equal((await queries.getAnimalHealthTimeline(animalId, { page: 1, pageSize: 51 })).status, "invalid-input", "excessive candidate loads are rejected");
+  assert.equal((await queries.getAnimalHealthTimeline(animalId, { page: 0, pageSize: 4 })).status, "invalid-input", "invalid pages are rejected");
+  for (const [model, rows] of Object.entries(savedFixtureRows)) fixtureRows[model] = rows;
+
+  fixtureRows.healthFollowUp.push(
+    { id: "completed-follow-up-later", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date("2026-06-01T08:00:00Z"), completedAt: new Date("2026-06-30T10:00:00Z"), deletedAt: null },
+    { id: "completed-follow-up-earlier", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date("2026-06-29T08:00:00Z"), completedAt: new Date("2026-06-28T10:00:00Z"), deletedAt: null },
+  );
+  const completedTimeline = await queries.getAnimalHealthTimeline(animalId, { page: 1, pageSize: 50 });
+  assert.equal(completedTimeline.status, "ready");
+  if (completedTimeline.status === "ready") {
+    const completedEvents = completedTimeline.data.events.filter((event: any) => event.kind === "follow-up");
+    assert.equal(completedEvents[0].record.id, "completed-follow-up-later", "completed follow-ups are ordered by completion timestamp, not scheduled timestamp");
+    assert.equal(completedEvents[0].occurredAt.toISOString(), "2026-06-30T10:00:00.000Z", "completed follow-up timeline event uses completedAt");
+    assert.equal(completedEvents[1].record.id, "completed-follow-up-earlier");
+    assert.equal(completedEvents[1].occurredAt.toISOString(), "2026-06-28T10:00:00.000Z");
+  }
+
+  state.role = "OPERATOR";
+  assert.equal((await queries.getHealthEpisodeList()).status, "ready", "OPERATOR can read farm health records");
+  assert.equal((await queries.getHealthEpisodeList({ animalId: foreignAnimalId })).status, "not-found", "foreign animals are not exposed");
+  assert.equal((await queries.getHealthEpisodeDetail(episodeId)).status, "ready");
+  const detailCall = state.calls.find((call) => call.model === "animalHealthEpisode" && call.args.where.id === episodeId);
+  assert.equal(detailCall?.args.where.farmId, farmId, "episode detail uses the authenticated farm instead of an input farm ID");
+  assert.equal(detailCall?.args.include.veterinaryVisits.where.deletedAt, null);
+  assert.equal(detailCall?.args.include.treatments.where.deletedAt, null);
+  assert.equal(detailCall?.args.include.followUps.where.deletedAt, null);
+  assert.equal((await queries.getHealthEpisodeDetail("invalid-id")).status, "invalid-id");
+  assert.equal((await queries.verifyHealthEpisodeAnimalLink(episodeId, animalId)).status, "ready");
+  assert.equal((await queries.verifyHealthEpisodeAnimalLink(episodeId, otherAnimalId)).status, "not-found", "episode links cannot cross animals in one farm");
+  assert.equal((await queries.verifyHealthEpisodeAnimalLink(episodeId, foreignAnimalId)).status, "not-found", "episode links cannot cross farms");
+  assert.equal((await queries.verifyTreatmentAnimalLink(treatmentId, animalId)).status, "ready");
+  assert.equal((await queries.verifyTreatmentAnimalLink(treatmentId, otherAnimalId)).status, "not-found", "treatment links cannot cross animals in one farm");
+  assert.equal((await queries.verifyTreatmentAnimalLink(treatmentId, foreignAnimalId)).status, "not-found", "treatment links cannot cross farms");
+  const foreignEpisode = await queries.getHealthEpisodeDetail("44444444-4444-4444-8444-444444444444");
+  assert.equal(foreignEpisode.status, "not-found", "cross-farm episode access is concealed as not found");
+  assert.equal((await queries.getHealthEpisodeList({ farmId: otherFarmId })).status, "invalid-input", "browser farm identifiers are not accepted");
+
+  state.allowed = false;
+  state.calls = [];
+  assert.equal((await queries.getHealthEpisodeList()).status, "denied", "anonymous users cannot read health records");
+  assert.equal(state.calls.length, 0, "denied requests do not query health or animal records");
+}

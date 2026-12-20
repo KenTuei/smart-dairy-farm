@@ -69,6 +69,11 @@ enum ImportRowStatus {
   SKIPPED
 }
 
+enum MilkSession {
+  MORNING
+  EVENING
+}
+
 model Farm {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -81,12 +86,13 @@ model Farm {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  memberships   UserFarmMembership[]
-  breeds        Breed[]
-  animals       Animal[]
-  identifiers   AnimalIdentifier[]
-  importBatches ImportBatch[]
-  auditLogs     AuditLog[]
+  memberships     UserFarmMembership[]
+  breeds          Breed[]
+  animals         Animal[]
+  identifiers     AnimalIdentifier[]
+  importBatches   ImportBatch[]
+  auditLogs       AuditLog[]
+  milkProductions MilkProduction[]
 
   @@map("farms")
 }
@@ -101,10 +107,12 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
-  memberships            UserFarmMembership[]
-  uploadedImportBatches  ImportBatch[]        @relation("ImportUploader")
-  confirmedImportBatches ImportBatch[]        @relation("ImportConfirmer")
-  auditLogs              AuditLog[]           @relation("AuditActor")
+  memberships              UserFarmMembership[]
+  uploadedImportBatches    ImportBatch[]        @relation("ImportUploader")
+  confirmedImportBatches   ImportBatch[]        @relation("ImportConfirmer")
+  auditLogs                AuditLog[]           @relation("AuditActor")
+  submittedMilkProductions MilkProduction[]   @relation("MilkProductionSubmitter")
+  deletedMilkProductions   MilkProduction[]   @relation("MilkProductionDeleter")
 
   @@map("users")
 }
@@ -177,8 +185,10 @@ model Animal {
   childRelationships  AnimalRelationship[]  @relation("AnimalParent")
   statusHistory       AnimalStatusHistory[]
   importRows          ImportRow[]
+  milkProductions     MilkProduction[]
 
   @@unique([farmId, animalCode])
+  @@unique([farmId, id])
   @@index([farmId, status])
   @@index([farmId, sex])
   @@index([farmId, dateOfBirth])
@@ -313,4 +323,28 @@ model AuditLog {
   @@index([farmId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+model MilkProduction {
+  id                String     @id @default(uuid()) @db.Uuid
+  farmId            String     @db.Uuid
+  animalId          String     @db.Uuid
+  productionDate    DateTime   @db.Date
+  session           MilkSession
+  // Decimal precision and nonnegative value are also protected in the SQL migration.
+  quantityLitres    Decimal    @db.Decimal(6, 2)
+  submittedByUserId String     @db.Uuid
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  deletedAt         DateTime?  @db.Timestamptz(3)
+  deletedByUserId   String?    @db.Uuid
+
+  farm        Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  submittedBy User   @relation("MilkProductionSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?  @relation("MilkProductionDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  // Active-entry uniqueness is a partial SQL index because Prisma cannot model its deletedAt predicate.
+  @@index([farmId, productionDate, session])
+  @@index([farmId, animalId, productionDate])
+  @@map("milk_productions")
 }

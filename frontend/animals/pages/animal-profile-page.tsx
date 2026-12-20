@@ -11,6 +11,7 @@ import type {
 } from "@prisma/client";
 import { getAnimalProfileData } from "@/backend/animals/queries";
 import { getAnimalMilkProductionHistory } from "@/backend/milk/queries";
+import { getAnimalHealthTimeline } from "@/backend/health/queries";
 
 const sexLabels: Record<AnimalSex, string> = {
   FEMALE: "Female",
@@ -116,6 +117,25 @@ async function AnimalMilkHistory({ animalId }: { animalId: string }) {
       })}
     </div>
   );
+}
+
+async function AnimalHealthHistory({ animalId }: { animalId: string }) {
+  const result = await getAnimalHealthTimeline(animalId, { page: 1, pageSize: 5 });
+  if (result.status !== "ready") return <p role="status" className="mt-3 text-sm text-muted">Health history is currently unavailable.</p>;
+  if (!result.data.events.length) return <p className="mt-3 text-sm text-muted">No health records are recorded for this animal.</p>;
+  return <ul className="mt-4 space-y-2">{result.data.events.map((event) => {
+    const record = event.record as unknown as Record<string, unknown>;
+    const summary = event.kind === "episode" ? record.symptoms
+      : event.kind === "veterinary-visit" ? record.findings
+        : event.kind === "treatment" ? record.treatmentName
+          : event.kind === "treatment-administration" ? record.dose || record.notes || "Treatment dose recorded"
+            : event.kind === "preventive-care" ? record.productName || record.careType
+              : record.observations || record.outcome || "Health follow-up";
+    const episodeId = event.kind === "episode" ? event.record.id
+      : event.kind === "treatment-administration" ? event.record.treatment?.healthEpisodeId
+        : "healthEpisodeId" in event.record ? event.record.healthEpisodeId : null;
+    return <li key={`${event.kind}-${event.record.id}`} className="rounded-xl border border-border bg-white p-3"><div className="flex flex-wrap justify-between gap-2"><span className="text-xs font-semibold text-forest-dark">{event.kind.replaceAll("-", " ")}</span><time className="text-xs text-muted">{event.occurredAt.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" })}</time></div><p className="mt-1 line-clamp-2 text-sm text-muted">{String(summary)}</p>{episodeId && <Link href={`/health/episodes/${episodeId}`} className="mt-2 inline-flex min-h-8 items-center text-xs font-semibold text-forest hover:underline">View episode details →</Link>}</li>;
+  })}</ul>;
 }
 
 function FarmConfigurationMessage({ message }: { message: string }) {
@@ -321,6 +341,11 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
           <Suspense fallback={<p role="status" className="mt-3 text-sm text-muted">Loading milk history…</p>}>
             <AnimalMilkHistory animalId={animal.id} />
           </Suspense>
+        </section>
+
+        <section className={`${cardClass} lg:col-span-3`}>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className={headingClass}>Health history</h2><p className="mt-1 text-sm text-muted">Illness observations, veterinary care, treatments and follow-ups.</p></div><Link href={`/animals/${animal.id}/health`} className="inline-flex min-h-10 items-center rounded-xl border border-border px-3.5 text-sm font-semibold text-forest hover:bg-surface-muted">Full health timeline</Link></div>
+          <Suspense fallback={<p role="status" className="mt-3 text-sm text-muted">Loading health history…</p>}><AnimalHealthHistory animalId={animal.id} /></Suspense>
         </section>
       </div>
     </main>

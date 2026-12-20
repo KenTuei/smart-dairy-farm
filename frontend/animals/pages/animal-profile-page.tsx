@@ -10,6 +10,7 @@ import type {
   ParentRelationshipType,
 } from "@prisma/client";
 import { getAnimalProfileData } from "@/backend/animals/queries";
+import { getAnimalMilkProductionHistory } from "@/backend/milk/queries";
 
 const sexLabels: Record<AnimalSex, string> = {
   FEMALE: "Female",
@@ -75,6 +76,44 @@ function Detail({ label, value }: { label: string; value: string }) {
     <div className="min-w-0 border-b border-border pb-3 last:border-b-0 last:pb-0 sm:border-b-0">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
       <dd className="mt-1 break-words text-sm font-medium text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function milkLitres(value: number | null) {
+  return value === null ? "Not recorded" : `${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`;
+}
+
+async function AnimalMilkHistory({ animalId }: { animalId: string }) {
+  const result = await getAnimalMilkProductionHistory(animalId);
+  if (result.status !== "ready") {
+    return <p role="status" className="mt-3 text-sm text-muted">Milk history is currently unavailable.</p>;
+  }
+
+  if (result.data.history.length === 0) {
+    return <p className="mt-3 text-sm text-muted">No milk production sessions are recorded for this animal.</p>;
+  }
+
+  return (
+    <div className="mt-4 space-y-3">
+      {result.data.history.map((day) => {
+        const completeness = day.sessionCompleteness === "BOTH_RECORDED" ? "Both sessions recorded"
+          : day.sessionCompleteness === "MORNING_MISSING" ? "Morning not recorded"
+            : day.sessionCompleteness === "EVENING_MISSING" ? "Evening not recorded" : "Both sessions not recorded";
+        return (
+          <article key={day.productionDate} className="rounded-xl border border-border bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-forest-dark">{dateLabel(new Date(`${day.productionDate}T00:00:00.000Z`))}</h3>
+              <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${day.sessionCompleteness === "BOTH_RECORDED" ? "bg-sage-light text-forest-dark" : "bg-[#f2f0e6] text-[#716846]"}`}>{completeness}</span>
+            </div>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+              <div className="rounded-lg bg-background px-3 py-2"><dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">Morning</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">{milkLitres(day.morning?.quantityLitres ?? null)}</dd></div>
+              <div className="rounded-lg bg-background px-3 py-2"><dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">Evening</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">{milkLitres(day.evening?.quantityLitres ?? null)}</dd></div>
+              <div className="rounded-lg bg-background px-3 py-2"><dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">Daily total</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-forest-dark">{milkLitres(day.totalLitres)}</dd></div>
+            </dl>
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -274,6 +313,14 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
               </table>
             </div>
           ) : <p className="mt-3 text-sm text-muted">No status changes recorded.</p>}
+        </section>
+
+        <section className={`${cardClass} lg:col-span-3`}>
+          <h2 className={headingClass}>Milk production history</h2>
+          <p className="mt-1 text-sm text-muted">Recorded sessions are shown separately; a missing session is not counted as zero litres.</p>
+          <Suspense fallback={<p role="status" className="mt-3 text-sm text-muted">Loading milk history…</p>}>
+            <AnimalMilkHistory animalId={animal.id} />
+          </Suspense>
         </section>
       </div>
     </main>

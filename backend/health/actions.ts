@@ -26,11 +26,6 @@ const failure = (message: string, fieldErrors?: Record<string, string[]>): Healt
   ...(fieldErrors ? { fieldErrors } : {}),
 });
 
-const field = (formData: FormData, key: string) => {
-  const value = formData.get(key);
-  return typeof value === "string" ? value : "";
-};
-
 type CreationSpec<T> = {
   formData: FormData;
   schema: z.ZodType<T>;

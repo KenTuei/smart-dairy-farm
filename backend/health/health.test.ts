@@ -16,7 +16,7 @@ const state: { role: "OWNER" | "OPERATOR"; allowed: boolean; calls: { model: str
   role: "OWNER", allowed: true, calls: [], created: [], audits: [], failAudit: false, nextId: 0,
 };
 
-const animals = [
+const animals: any[] = [
   { id: animalId, farmId, animalCode: "JF-001", name: "Kijani", status: "SOLD" },
   { id: otherAnimalId, farmId, animalCode: "JF-002", name: "Maua", status: "ACTIVE" },
   { id: foreignAnimalId, farmId: otherFarmId, animalCode: "OTHER-1", name: null, status: "ACTIVE" },
@@ -57,10 +57,29 @@ const prisma: Record<string, any> = {
       state.calls.push({ model: "animal", args: { where } });
       return animals.find((animal) => animal.id === where.id && animal.farmId === where.farmId) ?? null;
     },
+    findMany: async (args: any) => {
+      state.calls.push({ model: "animal", args });
+      assert.equal(args.where.farmId, farmId, "animal selector is scoped to the authenticated farm");
+      let rows = animals.filter((animal) => animal.farmId === args.where.farmId && (!args.where.id || animal.id === args.where.id));
+      if (args.where.OR) rows = rows.filter((animal) => args.where.OR.some((condition: any) => {
+        const field = Object.keys(condition)[0];
+        const value = field === "identifiers" ? "" : animal[field];
+        return typeof condition[field] === "string" ? value === condition[field]
+          : typeof value === "string" && value.toLowerCase().includes(condition[field].contains.toLowerCase());
+      }));
+      return rows.slice(0, args.take);
+    },
   },
 };
 for (const model of Object.keys(fixtureRows)) {
   prisma[model] = {
+    count: async ({ where }: any) => {
+      state.calls.push({ model: `${model}.count`, args: { where } });
+      return fixtureRows[model].filter((row) => row.farmId === where.farmId && (!Object.hasOwn(where, "deletedAt") || row.deletedAt === null) &&
+        (!where.animalId || row.animalId === where.animalId) && (!Object.hasOwn(where, "completedAt") || (where.completedAt === null ? row.completedAt == null : row.completedAt != null)) &&
+        (!where.scheduledAt?.gte || row.scheduledAt >= where.scheduledAt.gte) &&
+        (!where.status || where.status.in.includes(row.status))).length;
+    },
     create: async ({ data }: any) => {
       const row = { id: `created-${++state.nextId}`, ...data, createdAt: new Date(), deletedAt: null };
       state.created.push({ model, data: row });
@@ -85,7 +104,12 @@ for (const model of Object.keys(fixtureRows)) {
           return 0;
         });
       const skip = args.skip ?? 0;
-      return rows.slice(skip, args.take === undefined ? undefined : skip + args.take);
+      return rows.slice(skip, args.take === undefined ? undefined : skip + args.take).map((row) => ({
+        ...row,
+        ...(args.include?.animal ? { animal: animals.find((animal) => animal.id === row.animalId && animal.farmId === row.farmId) } : {}),
+        ...(args.include?.treatment ? { treatment: fixtureRows.healthTreatment.find((treatment) => treatment.id === row.treatmentId) ?? { treatmentName: "Treatment" } } : {}),
+        ...(args.include?.healthEpisode ? { healthEpisode: fixtureRows.animalHealthEpisode.find((episode) => episode.id === row.healthEpisodeId) ?? { id: row.healthEpisodeId } } : {}),
+      }));
     },
     findFirst: async (args: any) => {
       const { where } = args;
@@ -208,7 +232,7 @@ export async function runHealthTests() {
     if (result.status !== "ready") continue;
     assert.equal(result.data.events.length, 4);
     assert.deepEqual(result.data.events.map((event: any) => event.record.id), expectedTimeline.slice((page - 1) * 4, page * 4).map((event) => event.id), `page ${page} is globally chronological with stable equal-time ordering`);
-    assert.ok(state.calls.filter((call) => call.model !== "animal").every((call) => call.args.take === page * 4 && call.args.skip === undefined), "each source fetches a bounded candidate prefix without per-source offset");
+    assert.ok(state.calls.filter((call) => call.model !== "animal").every((call) => call.args.take === page * 4 + 1 && call.args.skip === undefined), "each source fetches a bounded candidate prefix without per-source offset");
     timelinePages.push(result.data.events);
   }
   const pageIds = timelinePages.flat().map((event: any) => event.record.id);
@@ -234,13 +258,78 @@ export async function runHealthTests() {
   }
 
   state.role = "OPERATOR";
+  const now = Date.now();
+  fixtureRows.healthFollowUp.push(
+    { id: "overdue-incomplete-follow-up", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date(now - 24 * 60 * 60 * 1000), completedAt: null, deletedAt: null },
+    { id: "future-incomplete-follow-up", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date(now + 24 * 60 * 60 * 1000), completedAt: null, deletedAt: null },
+    { id: "completed-follow-up-count-excluded", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date(now + 24 * 60 * 60 * 1000), completedAt: new Date(now), deletedAt: null },
+    { id: "deleted-incomplete-follow-up-count-excluded", farmId, animalId, healthEpisodeId: episodeId, scheduledAt: new Date(now + 24 * 60 * 60 * 1000), completedAt: null, deletedAt: new Date() },
+  );
+  fixtureRows.animalHealthEpisode.push(
+    { id: "selector-other-animal-episode", farmId, animalId: otherAnimalId, observedAt: new Date(), symptoms: "Other animal", deletedAt: null },
+    { id: "selector-foreign-farm-episode", farmId: otherFarmId, animalId, observedAt: new Date(), symptoms: "Other farm", deletedAt: null },
+    { id: "selector-deleted-episode", farmId, animalId, observedAt: new Date(), symptoms: "Deleted", deletedAt: new Date() },
+  );
+  fixtureRows.healthTreatment.push(
+    { id: "selector-other-animal-treatment", farmId, animalId: otherAnimalId, startDate: new Date(), treatmentName: "Other animal", deletedAt: null },
+    { id: "selector-foreign-farm-treatment", farmId: otherFarmId, animalId, startDate: new Date(), treatmentName: "Other farm", deletedAt: null },
+    { id: "selector-deleted-treatment", farmId, animalId, startDate: new Date(), treatmentName: "Deleted", deletedAt: new Date() },
+  );
+  const overviewReference = Date.now() + 10 * 24 * 60 * 60 * 1_000;
+  for (let index = 0; index < 10; index += 1) {
+    fixtureRows.animalHealthEpisode.push({
+      id: `overview-episode-${String(index).padStart(2, "0")}`,
+      farmId,
+      animalId,
+      observedAt: new Date(overviewReference - index * 2_000),
+      symptoms: `Recent episode ${index}`,
+      deletedAt: null,
+    });
+  }
+  for (const [id, secondsAgo] of [["overview-visit-00", 1], ["overview-visit-01", 3], ["overview-visit-02", 25]] as const) {
+    fixtureRows.veterinaryVisit.push({ id, farmId, animalId, visitedAt: new Date(overviewReference - secondsAgo * 1_000), findings: id, deletedAt: null });
+  }
+  const overview = await queries.getHealthOverview();
+  assert.equal(overview.status, "ready", "OPERATOR can read the health overview");
+  if (overview.status === "ready") {
+    assert.ok(overview.data.counts.episodes >= 1, "overview counts actual records");
+    assert.equal(overview.data.counts.pendingFollowUps, 3, "overdue and future incomplete follow-ups count; completed and soft-deleted follow-ups do not");
+    assert.deepEqual(overview.data.recentActivity.map((event: any) => event.id), [
+      "overview-episode-00", "overview-visit-00", "overview-episode-01", "overview-visit-01",
+      "overview-episode-02", "overview-episode-03", "overview-episode-04", "overview-episode-05",
+      "overview-episode-06", "overview-episode-07", "overview-episode-08", "overview-episode-09",
+    ], "the merged overview contains the true newest 12 when one source contributes more than eight entries");
+  }
+  const selector = await queries.getHealthFormOptions({ animalSearch: "JF", animalId });
+  assert.equal(selector.status, "ready", "OPERATOR can load scoped health form options");
+  if (selector.status === "ready") {
+    assert.equal(selector.data.selectedAnimal?.id, animalId);
+    assert.ok(selector.data.episodes.every((episode: any) => fixtureRows.animalHealthEpisode.some((row) => row.id === episode.id && row.farmId === farmId && row.animalId === animalId && row.deletedAt === null)), "episode options belong to the selected farm and animal and are not deleted");
+    assert.ok(selector.data.treatments.every((treatment: any) => fixtureRows.healthTreatment.some((row) => row.id === treatment.id && row.farmId === farmId && row.animalId === animalId && row.deletedAt === null)), "treatment options belong to the selected farm and animal and are not deleted");
+  }
+  const episodeOptionsCall = state.calls.filter((call) => call.model === "animalHealthEpisode" && call.args.select?.symptoms).at(-1);
+  const treatmentOptionsCall = state.calls.filter((call) => call.model === "healthTreatment" && call.args.select?.treatmentName).at(-1);
+  assert.equal(episodeOptionsCall?.args.where.farmId, farmId);
+  assert.equal(episodeOptionsCall?.args.where.animalId, animalId);
+  assert.equal(episodeOptionsCall?.args.where.deletedAt, null);
+  assert.equal(treatmentOptionsCall?.args.where.farmId, farmId);
+  assert.equal(treatmentOptionsCall?.args.where.animalId, animalId);
+  assert.equal(treatmentOptionsCall?.args.where.deletedAt, null);
+  assert.equal((await queries.getHealthFormOptions({ animalId: foreignAnimalId })).status, "not-found", "foreign-farm animals are not exposed as form options");
   assert.equal((await queries.getHealthEpisodeList()).status, "ready", "OPERATOR can read farm health records");
   assert.equal((await queries.getHealthEpisodeList({ animalId: foreignAnimalId })).status, "not-found", "foreign animals are not exposed");
   assert.equal((await queries.getHealthEpisodeDetail(episodeId)).status, "ready");
   const detailCall = state.calls.find((call) => call.model === "animalHealthEpisode" && call.args.where.id === episodeId);
   assert.equal(detailCall?.args.where.farmId, farmId, "episode detail uses the authenticated farm instead of an input farm ID");
+  assert.deepEqual(detailCall?.args.include.reportedBy.select, { id: true, fullName: true }, "episode reporter details are limited to display-safe identity fields");
   assert.equal(detailCall?.args.include.veterinaryVisits.where.deletedAt, null);
+  assert.equal(detailCall?.args.include.veterinaryVisits.where.farmId, farmId);
   assert.equal(detailCall?.args.include.treatments.where.deletedAt, null);
+  assert.equal(detailCall?.args.include.treatments.where.farmId, farmId);
+  assert.equal(detailCall?.args.include.treatments.include.administrations.where.farmId, farmId);
+  assert.equal(detailCall?.args.include.treatments.include.administrations.where.deletedAt, null);
+  assert.deepEqual(detailCall?.args.include.treatments.include.administrations.include.administeredBy.select, { id: true, fullName: true }, "administration user details are limited to display-safe identity fields");
+  assert.equal(detailCall?.args.include.followUps.where.farmId, farmId);
   assert.equal(detailCall?.args.include.followUps.where.deletedAt, null);
   assert.equal((await queries.getHealthEpisodeDetail("invalid-id")).status, "invalid-id");
   assert.equal((await queries.verifyHealthEpisodeAnimalLink(episodeId, animalId)).status, "ready");

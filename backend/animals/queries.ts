@@ -18,7 +18,7 @@ export async function getAnimalsPageData(
     const { farm } = access.context;
 
     const search = typeof q === "string" ? q.trim().slice(0, 100) : "";
-    const animals = await prisma.animal.findMany({
+    const [animals, catalogue] = await Promise.all([prisma.animal.findMany({
       where: {
         ...animalFarmScope(access.context),
         ...(search
@@ -56,12 +56,13 @@ export async function getAnimalsPageData(
       },
       orderBy: { createdAt: "desc" },
       take: 100,
-    });
-    const breeds = await prisma.breed.findMany({
-      where: { farmId: farm.id, id: { in: [...new Set(animals.flatMap((animal) => animal.breedId ? [animal.breedId] : []))] } },
-      select: { id: true, name: true },
-    });
-    const breedById = new Map(breeds.map((breed) => [breed.id, { name: breed.name }]));
+    }), prisma.breed.findMany({
+      where: { farmId: farm.id },
+      select: { id: true, name: true, isActive: true },
+      orderBy: { name: "asc" },
+    })]);
+    const breedById = new Map(catalogue.map((breed) => [breed.id, { name: breed.name }]));
+    const breeds = catalogue.filter((breed) => breed.isActive);
     const animalsWithFarmBreeds = animals.map(({ breedId, ...animal }) => ({ ...animal, breed: breedId ? breedById.get(breedId) ?? null : null }));
 
     return {
@@ -73,6 +74,27 @@ export async function getAnimalsPageData(
       canRegisterAnimals: hasFarmPermission(access.context.role, "animals.register"),
       canImportAnimals: hasFarmPermission(access.context.role, "animals.import"),
     };
+  } catch {
+    return { status: "error" as const };
+  }
+}
+
+export async function getBreedManagementData() {
+  const access = await authorizeFarmPermission("farm.breeds.manage");
+  if (!access.authorized) {
+    if (access.reason === "anonymous") return { status: "anonymous" as const };
+    if (access.reason === "farm-missing") return { status: "missing" as const };
+    if (access.reason === "farm-multiple") return { status: "multiple" as const };
+    if (access.reason === "unavailable") return { status: "error" as const };
+    return { status: "forbidden" as const };
+  }
+  try {
+    const breeds = await prisma.breed.findMany({
+      where: { farmId: access.context.farm.id },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, isActive: true, createdAt: true },
+    });
+    return { status: "ready" as const, farmName: access.context.farm.name, breeds };
   } catch {
     return { status: "error" as const };
   }

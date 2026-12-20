@@ -23,6 +23,10 @@ export const identifierTypeOptions = [
   "OTHER",
 ] as const;
 
+export const standardDairyBreedNames = ["Friesian", "Ayrshire", "Jersey", "Guernsey", "Crossbreed"] as const;
+
+export const breedNameSchema = z.string().trim().min(2, "Breed name must contain at least 2 characters.").max(100, "Breed name must be 100 characters or fewer.");
+
 const optionalText = z.string().trim().max(500).optional();
 
 export const animalRegistrationSchema = z

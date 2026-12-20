@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Beef, ClipboardList, FileUp, HeartPulse, History, LayoutDashboard, Leaf, Milk, Users } from "lucide-react";
+import { Beef, ClipboardList, FileUp, HeartPulse, History, LayoutDashboard, Leaf, Milk, Tags, Users } from "lucide-react";
 import { authorizationFailureMessage, getFarmAuthorization, hasFarmPermission } from "@/backend/auth/authorization";
 import { LogoutButton } from "@/frontend/auth/logout-button";
 
@@ -26,6 +26,7 @@ export async function FarmWorkspaceLayout({ children }: { children: ReactNode })
     { href: "/milk", label: "Milk production", permission: "farm.records.read" as const, icon: Milk },
     { href: "/health", label: "Health & veterinary", permission: "health.read" as const, icon: HeartPulse },
     { href: "/animals", label: "Animals", permission: "animals.read" as const, icon: Beef },
+    { href: "/breeds", label: "Breeds", permission: "farm.breeds.manage" as const, icon: Tags },
     { href: "/animals#register-animal", label: "Register animal", permission: "animals.register" as const, icon: ClipboardList },
     { href: "/animals/import", label: "Bulk registration", permission: "animals.import" as const, icon: FileUp },
     { href: "/animals/imports", label: "Import history", permission: "imports.read" as const, icon: History },

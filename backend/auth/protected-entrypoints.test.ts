@@ -25,6 +25,7 @@ const rawImportRow = Object.fromEntries([
 ].map((key) => [key, key === "animal_code" ? "B-1" : key === "sex" ? "FEMALE" : ""]));
 
 const transaction = {
+  $queryRaw: async () => [{ acquired: 1 }],
   animal: {
     findFirst: async (args: any) => {
       state.calls.push(["transaction.animal.findFirst", args]);
@@ -53,6 +54,7 @@ const transaction = {
   $executeRaw: async () => 1,
 };
 const prisma = {
+  $queryRaw: async () => [{ acquired: 1 }],
   userFarmMembership: {
     findUnique: async () => state.membershipPresent === false ? null : ({
       userId: state.userId, farmId, role: state.role, isActive: state.membershipActive,

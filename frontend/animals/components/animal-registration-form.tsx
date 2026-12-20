@@ -112,6 +112,7 @@ export function AnimalRegistrationForm({
             <option value="">Select breed</option>
             {breeds.map((breed) => <option key={breed.id} value={breed.id}>{breed.name}{breed.isActive === false ? " (inactive)" : ""}</option>)}
           </select>
+          {breeds.length === 0 && <span className="mt-1 block text-xs font-normal text-muted">No active breeds are configured. <Link href="/breeds" className="font-semibold text-forest hover:underline">Open the breed catalogue.</Link></span>}
           <FieldError messages={state.fieldErrors?.breedId} />
         </label>
         <label className="text-sm font-medium text-foreground">

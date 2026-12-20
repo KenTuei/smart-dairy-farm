@@ -14,6 +14,7 @@ import {
 } from "@/backend/auth/authorization";
 import { animalCodeKey, animalImportColumns, issueData, parseAnimalImportFile, validateAnimalImportRows, type AnimalImportRaw } from "@/backend/animals/bulk-import";
 import { isActiveIdentifierUniqueViolation } from "@/backend/animals/identifier-constraint";
+import { lockBreedCatalogue } from "@/backend/animals/breed-catalogue-lock";
 import { confirmationFailureResult } from "@/backend/animals/bulk-import-outcome";
 
 export type ImportActionState = {
@@ -143,6 +144,7 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       if (rows.length !== batch.rows.length) {
         throw new Error("The saved import preview contains invalid row data. No animals were imported.");
       }
+      await lockBreedCatalogue(transaction, farm.id);
       const checked = await validateAnimalImportRows(farm.id, rows, transaction);
       const valid = checked.filter((row) => row.issues.length === 0 && row.input);
       const rejected = checked.filter((row) => row.issues.length > 0 || !row.input);

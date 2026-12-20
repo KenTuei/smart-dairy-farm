@@ -74,6 +74,36 @@ enum MilkSession {
   EVENING
 }
 
+enum HealthEpisodeStatus {
+  OPEN
+  MONITORING
+  RECOVERED
+  CLOSED
+}
+
+enum HealthSeverity {
+  MILD
+  MODERATE
+  SEVERE
+  CRITICAL
+}
+
+enum PreventiveCareType {
+  VACCINATION
+  DEWORMING
+  TICK_CONTROL
+  PARASITE_CONTROL
+  OTHER
+}
+
+enum HealthFollowUpOutcome {
+  IMPROVING
+  NO_CHANGE
+  WORSENED
+  RECOVERED
+  OTHER
+}
+
 model Farm {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -93,6 +123,12 @@ model Farm {
   importBatches   ImportBatch[]
   auditLogs       AuditLog[]
   milkProductions MilkProduction[]
+  healthEpisodes  AnimalHealthEpisode[]
+  veterinaryVisits VeterinaryVisit[]
+  healthTreatments HealthTreatment[]
+  treatmentAdministrations TreatmentAdministration[]
+  preventiveCareRecords PreventiveCareRecord[]
+  healthFollowUps HealthFollowUp[]
 
   @@map("farms")
 }
@@ -113,6 +149,18 @@ model User {
   auditLogs                AuditLog[]           @relation("AuditActor")
   submittedMilkProductions MilkProduction[]   @relation("MilkProductionSubmitter")
   deletedMilkProductions   MilkProduction[]   @relation("MilkProductionDeleter")
+  reportedHealthEpisodes AnimalHealthEpisode[] @relation("HealthEpisodeReporter")
+  deletedHealthEpisodes AnimalHealthEpisode[] @relation("HealthEpisodeDeleter")
+  submittedVeterinaryVisits VeterinaryVisit[] @relation("VeterinaryVisitSubmitter")
+  deletedVeterinaryVisits VeterinaryVisit[] @relation("VeterinaryVisitDeleter")
+  submittedHealthTreatments HealthTreatment[] @relation("HealthTreatmentSubmitter")
+  deletedHealthTreatments HealthTreatment[] @relation("HealthTreatmentDeleter")
+  administeredTreatments TreatmentAdministration[] @relation("TreatmentAdministrator")
+  deletedTreatmentAdministrations TreatmentAdministration[] @relation("TreatmentAdministrationDeleter")
+  submittedPreventiveCareRecords PreventiveCareRecord[] @relation("PreventiveCareSubmitter")
+  deletedPreventiveCareRecords PreventiveCareRecord[] @relation("PreventiveCareDeleter")
+  submittedHealthFollowUps HealthFollowUp[] @relation("HealthFollowUpSubmitter")
+  deletedHealthFollowUps HealthFollowUp[] @relation("HealthFollowUpDeleter")
 
   @@map("users")
 }
@@ -186,6 +234,12 @@ model Animal {
   statusHistory       AnimalStatusHistory[]
   importRows          ImportRow[]
   milkProductions     MilkProduction[]
+  healthEpisodes      AnimalHealthEpisode[]
+  veterinaryVisits    VeterinaryVisit[]
+  healthTreatments    HealthTreatment[]
+  treatmentAdministrations TreatmentAdministration[]
+  preventiveCareRecords PreventiveCareRecord[]
+  healthFollowUps     HealthFollowUp[]
 
   @@unique([farmId, animalCode])
   @@unique([farmId, id])
@@ -347,4 +401,172 @@ model MilkProduction {
   @@index([farmId, productionDate, session])
   @@index([farmId, animalId, productionDate])
   @@map("milk_productions")
+}
+
+model AnimalHealthEpisode {
+  id                String               @id @default(uuid()) @db.Uuid
+  farmId            String               @db.Uuid
+  animalId          String               @db.Uuid
+  reportedByUserId  String               @db.Uuid
+  observedAt        DateTime             @db.Timestamptz(3)
+  severity          HealthSeverity?
+  symptoms          String
+  observations      String?
+  status            HealthEpisodeStatus  @default(OPEN)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?            @db.Timestamptz(3)
+  deletedByUserId   String?              @db.Uuid
+
+  farm       Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal     Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  reportedBy User   @relation("HealthEpisodeReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  deletedBy  User?  @relation("HealthEpisodeDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  veterinaryVisits VeterinaryVisit[]
+  treatments       HealthTreatment[]
+  followUps        HealthFollowUp[]
+
+  @@unique([farmId, animalId, id])
+  @@index([farmId, animalId, observedAt])
+  @@index([farmId, status, observedAt])
+  @@map("animal_health_episodes")
+}
+
+model VeterinaryVisit {
+  id                String   @id @default(uuid()) @db.Uuid
+  farmId            String   @db.Uuid
+  animalId          String   @db.Uuid
+  healthEpisodeId   String?  @db.Uuid
+  submittedByUserId String   @db.Uuid
+  visitedAt         DateTime @db.Timestamptz(3)
+  providerName      String?
+  clinicName        String?
+  providerContact   String?
+  findings          String
+  diagnosis         String?
+  recommendations   String?
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime? @db.Timestamptz(3)
+  deletedByUserId   String?  @db.Uuid
+
+  farm          Farm                @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal        Animal              @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  healthEpisode AnimalHealthEpisode? @relation(fields: [farmId, animalId, healthEpisodeId], references: [farmId, animalId, id], onDelete: Restrict)
+  submittedBy   User                @relation("VeterinaryVisitSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  deletedBy     User?               @relation("VeterinaryVisitDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([farmId, animalId, visitedAt])
+  @@index([farmId, healthEpisodeId, visitedAt])
+  @@map("veterinary_visits")
+}
+
+model HealthTreatment {
+  id                String   @id @default(uuid()) @db.Uuid
+  farmId            String   @db.Uuid
+  animalId          String   @db.Uuid
+  healthEpisodeId   String?  @db.Uuid
+  submittedByUserId String   @db.Uuid
+  treatmentName     String
+  medicationName    String?
+  dosage            String?
+  route             String?
+  frequency         String?
+  startDate         DateTime @db.Date
+  endDate           DateTime? @db.Date
+  instructions      String?
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime? @db.Timestamptz(3)
+  deletedByUserId   String?  @db.Uuid
+
+  farm          Farm                @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal        Animal              @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  healthEpisode AnimalHealthEpisode? @relation(fields: [farmId, animalId, healthEpisodeId], references: [farmId, animalId, id], onDelete: Restrict)
+  submittedBy   User                @relation("HealthTreatmentSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  deletedBy     User?               @relation("HealthTreatmentDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+  administrations TreatmentAdministration[]
+
+  @@unique([farmId, animalId, id])
+  @@index([farmId, animalId, startDate])
+  @@index([farmId, healthEpisodeId, startDate])
+  @@map("health_treatments")
+}
+
+model TreatmentAdministration {
+  id                     String   @id @default(uuid()) @db.Uuid
+  farmId                 String   @db.Uuid
+  animalId               String   @db.Uuid
+  treatmentId            String   @db.Uuid
+  administeredByUserId   String   @db.Uuid
+  administeredAt         DateTime @db.Timestamptz(3)
+  dose                   String?
+  notes                  String?
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt              DateTime? @db.Timestamptz(3)
+  deletedByUserId        String?  @db.Uuid
+
+  farm          Farm          @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal        Animal        @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  treatment     HealthTreatment @relation(fields: [farmId, animalId, treatmentId], references: [farmId, animalId, id], onDelete: Restrict)
+  administeredBy User         @relation("TreatmentAdministrator", fields: [administeredByUserId], references: [id], onDelete: Restrict)
+  deletedBy     User?         @relation("TreatmentAdministrationDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([farmId, animalId, administeredAt])
+  @@index([treatmentId, administeredAt])
+  @@map("treatment_administrations")
+}
+
+model PreventiveCareRecord {
+  id                String            @id @default(uuid()) @db.Uuid
+  farmId            String            @db.Uuid
+  animalId          String            @db.Uuid
+  submittedByUserId String            @db.Uuid
+  careType          PreventiveCareType
+  productName       String?
+  productBatch      String?
+  administeredAt    DateTime          @db.Timestamptz(3)
+  nextDueAt         DateTime?         @db.Timestamptz(3)
+  notes             String?
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?         @db.Timestamptz(3)
+  deletedByUserId   String?           @db.Uuid
+
+  farm        Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  submittedBy User   @relation("PreventiveCareSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?  @relation("PreventiveCareDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([farmId, animalId, administeredAt])
+  @@index([farmId, careType, nextDueAt])
+  @@map("preventive_care_records")
+}
+
+model HealthFollowUp {
+  id                String                  @id @default(uuid()) @db.Uuid
+  farmId            String                  @db.Uuid
+  animalId          String                  @db.Uuid
+  healthEpisodeId   String                  @db.Uuid
+  submittedByUserId String                  @db.Uuid
+  scheduledAt       DateTime                @db.Timestamptz(3)
+  completedAt       DateTime?               @db.Timestamptz(3)
+  observations      String?
+  outcome           HealthFollowUpOutcome?
+  createdAt         DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?               @db.Timestamptz(3)
+  deletedByUserId   String?                 @db.Uuid
+
+  farm          Farm                @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal        Animal              @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  healthEpisode AnimalHealthEpisode @relation(fields: [farmId, animalId, healthEpisodeId], references: [farmId, animalId, id], onDelete: Restrict)
+  submittedBy   User                @relation("HealthFollowUpSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  deletedBy     User?               @relation("HealthFollowUpDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([farmId, animalId, scheduledAt])
+  @@index([farmId, healthEpisodeId, scheduledAt])
+  @@map("health_follow_ups")
 }

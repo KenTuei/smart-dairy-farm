@@ -140,7 +140,7 @@ export async function getAnimalProfileData(animalId: string) {
         },
       },
       photos: {
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+        orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "desc" }],
         select: { id: true, imageUrl: true, caption: true, isPrimary: true },
       },
       statusHistory: {

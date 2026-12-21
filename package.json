@@ -10,6 +10,7 @@
     "test:animals:bulk": "node scripts/test-bulk-import.cjs",
     "test:breeds": "node scripts/test-breeds.cjs",
     "test:breeds:integration": "node scripts/test-breeds-integration.cjs",
+    "test:animal-photos": "node scripts/test-animal-photos.cjs",
     "test:animals:bulk:integration": "node scripts/test-bulk-import-integration.cjs",
     "test:dashboard": "node scripts/test-dashboard.cjs",
     "test:health": "node scripts/test-health.cjs",
@@ -23,6 +24,7 @@
     "@hookform/resolvers": "^7.0.22",
     "@prisma/client": "^6.19.3",
     "argon2": "0.41.1",
+    "cloudinary": "^2.12.0",
     "exceljs": "^4.4.0",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
@@ -33,6 +35,7 @@
     "react-hook-form": "^7.93.0",
     "recharts": "^3.11.3",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "prisma": {

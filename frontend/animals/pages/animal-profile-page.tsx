@@ -10,8 +10,10 @@ import type {
   ParentRelationshipType,
 } from "@prisma/client";
 import { getAnimalProfileData } from "@/backend/animals/queries";
+import { removeAnimalPhoto, uploadAnimalPhoto } from "@/backend/animals/photo-actions";
 import { getAnimalMilkProductionHistory } from "@/backend/milk/queries";
 import { getAnimalHealthTimeline } from "@/backend/health/queries";
+import { AnimalProfilePhotoControls } from "@/frontend/animals/components/animal-profile-photo-controls";
 
 const sexLabels: Record<AnimalSex, string> = {
   FEMALE: "Female",
@@ -150,14 +152,9 @@ function FarmConfigurationMessage({ message }: { message: string }) {
   );
 }
 
-function imageUrl(value: string) {
-  if (value.startsWith("/")) return value;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? value : null;
-  } catch {
-    return null;
-  }
+function imageUrl(value: string, animalId: string) {
+  const escapedId = animalId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^/api/animals/${escapedId}/photo/(jpeg|png|webp)$`).test(value) ? value : null;
 }
 
 async function AnimalProfile({ params }: { params: Promise<{ animalId: string }> }) {
@@ -256,7 +253,7 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
           {animal.photos.length ? (
             <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {animal.photos.map((photo) => {
-                const src = imageUrl(photo.imageUrl);
+                const src = imageUrl(photo.imageUrl, animal.id);
                 return (
                   <li key={photo.id} className="overflow-hidden rounded-xl border border-border bg-surface-muted">
                     {src ? (
@@ -277,6 +274,13 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
               })}
             </ul>
           ) : <p className="mt-3 text-sm text-muted">No photos recorded.</p>}
+          {canEdit && (
+            <AnimalProfilePhotoControls
+              uploadAction={uploadAnimalPhoto.bind(null, animal.id)}
+              removeAction={removeAnimalPhoto.bind(null, animal.id)}
+              hasPrimaryPhoto={animal.photos.some((photo) => photo.isPrimary)}
+            />
+          )}
         </section>
 
         <section className={cardClass}>

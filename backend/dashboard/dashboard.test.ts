@@ -126,6 +126,13 @@ function rootDashboardComponent(element: any) {
   return dashboardView.DashboardView(element.props);
 }
 
+function collectHrefs(node: any): string[] {
+  if (Array.isArray(node)) return node.flatMap(collectHrefs);
+  if (!node || typeof node !== "object") return [];
+  const ownHref = typeof node.props?.href === "string" ? [node.props.href] : [];
+  return [...ownHref, ...collectHrefs(node.props?.children)];
+}
+
 function getSuspendedDashboardContent() {
   const page = dashboardRoute.default() as any;
   assert.equal(page.type, React.Suspense, "the lightweight dashboard page places its server child inside Suspense");
@@ -167,7 +174,13 @@ export async function runDashboardTests() {
   assert.equal(fallback.props["aria-busy"], "true");
   assert.equal(fallback.props.children.props.children[0].props.role, "status");
   const ownerElement = await dashboardContent.default();
-  assert.equal(rootDashboardComponent(ownerElement).type, dashboardView.OwnerDashboard, "OWNER is routed to the OWNER dashboard component");
+  const ownerComponent = rootDashboardComponent(ownerElement);
+  assert.equal(ownerComponent.type, dashboardView.OwnerDashboard, "OWNER is routed to the OWNER dashboard component");
+  const ownerDashboard = dashboardView.OwnerDashboard(ownerComponent.props);
+  const ownerHrefs = collectHrefs(ownerDashboard);
+  assert.ok(ownerHrefs.includes("/operators"), "OWNER dashboard links to existing operator management");
+  assert.ok(ownerHrefs.includes("/milk"), "OWNER dashboard links to existing milk production");
+  assert.ok(ownerHrefs.includes("/health"), "OWNER dashboard links to the existing health landing page");
 
   state.role = "OPERATOR";
   clearCalls();
@@ -185,7 +198,13 @@ export async function runDashboardTests() {
   getSuspendedDashboardContent();
   assert.equal(calls.length, 0, "OPERATOR dashboard data is deferred until its suspended server child renders");
   const operatorElement = await dashboardContent.default();
-  assert.equal(rootDashboardComponent(operatorElement).type, dashboardView.OperatorDashboard, "OPERATOR is routed to the OPERATOR dashboard component");
+  const operatorComponent = rootDashboardComponent(operatorElement);
+  assert.equal(operatorComponent.type, dashboardView.OperatorDashboard, "OPERATOR is routed to the OPERATOR dashboard component");
+  const operatorDashboard = dashboardView.OperatorDashboard(operatorComponent.props);
+  const operatorHrefs = collectHrefs(operatorDashboard);
+  assert.ok(operatorHrefs.includes("/milk"), "OPERATOR dashboard links to existing milk production");
+  assert.ok(operatorHrefs.includes("/health"), "OPERATOR dashboard links to the existing health landing page");
+  assert.equal(operatorHrefs.includes("/operators"), false, "OPERATOR dashboard does not link to operator account management");
 
   clearCalls();
   const forgedElement = await dashboardContent.default({ role: "OWNER", farmId: "forged-farm", userId: "forged-user" });

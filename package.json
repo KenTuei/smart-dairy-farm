@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:animals:bulk": "node scripts/test-bulk-import.cjs",
     "test:breeds": "node scripts/test-breeds.cjs",
+    "test:breeds:integration": "node scripts/test-breeds-integration.cjs",
     "test:animals:bulk:integration": "node scripts/test-bulk-import-integration.cjs",
     "test:dashboard": "node scripts/test-dashboard.cjs",
     "test:health": "node scripts/test-health.cjs",

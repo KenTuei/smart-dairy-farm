@@ -3,8 +3,6 @@ import { prisma } from "@/backend/db/prisma";
 import { authorizeFarmPermission } from "@/backend/auth/authorization";
 import { animalPhotoProxyPath, createAuthenticatedAnimalPhotoFetchUrl } from "@/backend/animals/photo-storage";
 
-export const runtime = "nodejs";
-
 const contentTypes = {
   jpeg: "image/jpeg",
   png: "image/png",

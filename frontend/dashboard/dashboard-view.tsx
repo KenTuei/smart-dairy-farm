@@ -27,17 +27,17 @@ const statusLabels: Record<AnimalStatus, string> = {
   CULLED: "Culled",
 };
 
-const otherModuleStatuses: { title: string; description: string; icon: typeof Milk }[] = [
-  { title: "Milk production", description: "Daily morning and evening yield records.", icon: Milk },
+const otherModuleStatuses: { title: string; description: string; icon: typeof Milk; href?: string }[] = [
+  { title: "Milk production", description: "Daily morning and evening yield records.", icon: Milk, href: "/milk" },
   { title: "Breeding", description: "Heat, insemination, pregnancy and calving records.", icon: Dna },
-  { title: "Health", description: "Illness, treatment and veterinary visit records.", icon: HeartPulse },
+  { title: "Health", description: "Illness, treatment and veterinary visit records.", icon: HeartPulse, href: "/health" },
   { title: "Feeding", description: "Ration and feeding activity records.", icon: Wheat },
 ];
 
-const operatorWorkflows: { title: string; description: string; icon: typeof Milk }[] = [
-  { title: "Morning milk", description: "Enter the morning milking record.", icon: Milk },
-  { title: "Evening milk", description: "Enter the evening milking record.", icon: Activity },
-  { title: "Illness and treatments", description: "Record illness, treatment or a veterinary visit.", icon: Stethoscope },
+const operatorWorkflows: { title: string; description: string; icon: typeof Milk; href?: string }[] = [
+  { title: "Morning milk", description: "Enter the morning milking record.", icon: Milk, href: "/milk" },
+  { title: "Evening milk", description: "Enter the evening milking record.", icon: Activity, href: "/milk" },
+  { title: "Illness and treatments", description: "Record illness, treatment or a veterinary visit.", icon: Stethoscope, href: "/health" },
   { title: "Feeding", description: "Record daily feeding activities.", icon: Wheat },
   { title: "Heat detection", description: "Record observed heat signs.", icon: CalendarDays },
   { title: "Insemination", description: "Record insemination events.", icon: Syringe },
@@ -77,6 +77,36 @@ function ComingSoonCard({
         </div>
       </div>
     </article>
+  );
+}
+
+function DashboardModuleCard({
+  title,
+  description,
+  icon: Icon,
+  href,
+}: {
+  title: string;
+  description: string;
+  icon: typeof Milk;
+  href?: string;
+}) {
+  if (!href) return <ComingSoonCard title={title} description={description} icon={Icon} />;
+
+  return (
+    <Link href={href} className="group block rounded-2xl border border-border bg-surface p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sage-light text-forest"><Icon aria-hidden="true" size={19} strokeWidth={1.8} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-forest-dark">{title}</h3>
+            <span className="rounded-full bg-sage-light px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-forest-dark">Available</span>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
+          <span className="mt-3 inline-flex text-xs font-semibold text-forest">Open module <span className="ml-1 transition group-hover:translate-x-1">→</span></span>
+        </div>
+      </div>
+    </Link>
   );
 }
 
@@ -139,9 +169,10 @@ export function OwnerDashboard({ data }: { data: OwnerDashboardData }) {
               <Link href="/animals" className="group rounded-2xl border border-border bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-sage-light text-forest"><Beef aria-hidden="true" size={19} /></span><h3 className="mt-4 font-semibold text-forest-dark">Animal management</h3><p className="mt-1 text-sm leading-5 text-muted">Search, review and manage cow profiles.</p><span className="mt-4 inline-flex text-sm font-semibold text-forest">Open herd records <span className="ml-1 transition group-hover:translate-x-1">→</span></span>
               </Link>
-              <article className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-muted text-forest"><Users aria-hidden="true" size={19} /></span><h3 className="mt-4 font-semibold text-forest-dark">Operator accounts</h3><p className="mt-1 text-sm leading-5 text-muted">Create and manage farm operator access.</p><span className="mt-4 inline-flex rounded-full bg-[#f2f0e6] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#716846]">Not yet available</span>
-              </article>
+              <Link href="/operators" className="group rounded-2xl border border-border bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-muted text-forest"><Users aria-hidden="true" size={19} /></span><h3 className="mt-4 font-semibold text-forest-dark">Operator accounts</h3><p className="mt-1 text-sm leading-5 text-muted">Create and manage farm operator access.</p>
+                <span className="mt-4 inline-flex text-sm font-semibold text-forest">Manage operators <span className="ml-1 transition group-hover:translate-x-1">→</span></span>
+              </Link>
               <article className="rounded-2xl border border-border bg-surface p-5 shadow-sm sm:col-span-2">
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-muted text-forest"><Settings2 aria-hidden="true" size={19} /></span><h3 className="mt-4 font-semibold text-forest-dark">Farm settings</h3><p className="mt-1 text-sm leading-5 text-muted">Farm configuration and management controls are not available yet.</p><span className="mt-3 inline-flex rounded-full bg-[#f2f0e6] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#716846]">Not yet available</span>
               </article>
@@ -149,7 +180,7 @@ export function OwnerDashboard({ data }: { data: OwnerDashboardData }) {
           </section>
           <section aria-labelledby="owner-operations-title">
             <p className="text-xs font-semibold uppercase tracking-[0.13em] text-sage">Farm operations</p><h2 id="owner-operations-title" className="mt-1 text-lg font-semibold tracking-tight text-forest-dark">Operational modules</h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">{otherModuleStatuses.map((module) => <ComingSoonCard key={module.title} {...module} />)}</div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">{otherModuleStatuses.map((module) => <DashboardModuleCard key={module.title} {...module} />)}</div>
           </section>
         </div>
         <RecentAnimals animals={data.recentAnimals} />
@@ -172,8 +203,8 @@ export function OperatorDashboard({ data }: { data: OperatorDashboardData }) {
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[1.3fr_0.7fr]">
         <section aria-labelledby="daily-operations-title">
-          <div className="mb-3"><p className="text-xs font-semibold uppercase tracking-[0.13em] text-sage">Daily work</p><h2 id="daily-operations-title" className="mt-1 text-lg font-semibold tracking-tight text-forest-dark">Farm operations</h2><p className="mt-1 text-sm text-muted">Record entry tools will appear here as each module becomes available.</p></div>
-          <div className="grid gap-3 sm:grid-cols-2">{operatorWorkflows.map((module) => <ComingSoonCard key={module.title} {...module} />)}</div>
+          <div className="mb-3"><p className="text-xs font-semibold uppercase tracking-[0.13em] text-sage">Daily work</p><h2 id="daily-operations-title" className="mt-1 text-lg font-semibold tracking-tight text-forest-dark">Farm operations</h2><p className="mt-1 text-sm text-muted">Milk production and health entry are available here; other tools will appear as their modules are implemented.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2">{operatorWorkflows.map((module) => <DashboardModuleCard key={module.title} {...module} />)}</div>
         </section>
         <RecentAnimals animals={data.recentAnimals} />
       </div>

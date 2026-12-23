@@ -19,6 +19,7 @@ const state = {
   authorized: true,
   role: "OWNER" as "OWNER" | "OPERATOR",
   animalAvailable: true,
+  failFeedingQuery: false,
   transactionCalls: 0,
   animalLookups: [] as { id: string; farmId: string; status: string }[],
   createdRecord: null as Record<string, unknown> | null,
@@ -47,6 +48,7 @@ const prisma = {
   feedingRecord: {
     findMany: async (args: Record<string, any>) => {
       state.queryArgs.push({ model: "feedingRecord.findMany", args });
+      if (state.failFeedingQuery) throw new Error("test database query failure");
       return [{
         id: "55555555-5555-4555-8555-555555555555",
         feedingTime: "07:30",
@@ -137,6 +139,7 @@ function reset() {
   state.authorized = true;
   state.role = "OWNER";
   state.animalAvailable = true;
+  state.failFeedingQuery = false;
   state.transactionCalls = 0;
   state.animalLookups = [];
   state.createdRecord = null;
@@ -286,6 +289,20 @@ export async function runFeedingTests() {
     assert.equal(dailyResult.data.records[0].quantity, "12.500");
     assert.equal(dailyResult.data.canManageRecords, false);
   }
+
+  reset();
+  state.failFeedingQuery = true;
+  const loggedErrors: unknown[][] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => loggedErrors.push(args);
+  try {
+    const unavailableResult = await getDailyFeedingData("2026-12-23");
+    assert.equal(unavailableResult.status, "unavailable");
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(loggedErrors[0]?.[0], "Failed to load daily feeding records.");
+  assert.equal(loggedErrors[0]?.[1], "test database query failure");
 
   reset();
   state.animalAvailable = false;

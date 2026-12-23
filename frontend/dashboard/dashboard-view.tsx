@@ -127,14 +127,18 @@ function RecentAnimals({ animals }: { animals: DashboardData["recentAnimals"] })
   );
 }
 
-function DashboardHero({ data, label, description, children }: {
+function DashboardHero({ data, label, description, backgroundImage, children }: {
   data: DashboardData;
   label: string;
   description: string;
+  backgroundImage?: string;
   children?: React.ReactNode;
 }) {
   return (
-    <section className="relative overflow-hidden rounded-3xl bg-forest-dark px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9">
+    <section
+      className="relative overflow-hidden rounded-3xl bg-forest-dark bg-cover bg-center px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9"
+      style={backgroundImage ? { backgroundImage } : undefined}
+    >
       <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full border border-white/10" />
       <div aria-hidden="true" className="pointer-events-none absolute -right-2 top-8 h-44 w-44 rounded-full border border-white/10" />
       <div className="relative max-w-3xl">
@@ -150,7 +154,12 @@ function DashboardHero({ data, label, description, children }: {
 export function OwnerDashboard({ data }: { data: OwnerDashboardData }) {
   return (
     <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-9 lg:px-8">
-      <DashboardHero data={data} label="Owner dashboard" description="A current view of your herd and the tools available to manage farm operations.">
+      <DashboardHero
+        data={data}
+        label="Owner dashboard"
+        description="A current view of your herd and the tools available to manage farm operations."
+        backgroundImage="linear-gradient(90deg,rgba(15,38,26,0.82),rgba(15,38,26,0.55)),url('https://images.unsplash.com/photo-1649391901952-80016a690de3?w=500&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=NHwxMJA3fDA%3D')"
+      >
         <Link href="/animals#register-animal" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-forest-dark shadow-sm hover:bg-[#f2f5ef]"><Beef aria-hidden="true" size={17} /> Register animal</Link>
         <Link href="/animals/import" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15"><FileUp aria-hidden="true" size={17} /> Bulk registration</Link>
       </DashboardHero>

@@ -9,10 +9,10 @@ export default function LoginPage() {
       <section className="grid w-full max-w-6xl overflow-hidden rounded-[2rem] border border-border bg-surface shadow-[0_24px_80px_-40px_rgba(24,63,45,0.38)] lg:min-h-[650px] lg:grid-cols-[1fr_0.9fr]">
         <div
           role="img"
-          aria-label="A black and white cow standing in a green field"
+          aria-label="Dairy farm landscape"
           className="relative flex min-h-[230px] items-end overflow-hidden bg-[#294c37] bg-cover bg-center p-6 sm:min-h-[300px] sm:p-9 lg:min-h-full lg:p-12"
           style={{
-            backgroundImage: "linear-gradient(180deg,rgba(15,38,26,0.08) 5%,rgba(15,38,26,0.78) 100%),url('https://images.unsplash.com/photo-1781515546577-8beba382da1b?auto=format&fit=crop&fm=jpg&q=75&w=1600')",
+            backgroundImage: "linear-gradient(180deg,rgba(15,38,26,0.08) 5%,rgba(15,38,26,0.78) 100%),url('https://plus.unsplash.com/premium_photo-1664299254721-63fa035b1f42?q=80&w=870&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=NHwxMJA3fDA%3D')",
           }}
         >
           <div className="relative max-w-lg text-white">

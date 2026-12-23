@@ -74,7 +74,11 @@ export async function getDailyFeedingData(requestedDate?: string): Promise<Feedi
         records: records.map((record) => ({ ...record, quantity: record.quantity.toString() })),
       },
     };
-  } catch {
+  } catch (error) {
+    console.error(
+      "Failed to load daily feeding records.",
+      error instanceof Error ? error.message : "Unknown error",
+    );
     return { status: "unavailable" };
   }
 }

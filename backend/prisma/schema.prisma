@@ -201,6 +201,7 @@ model Farm {
   importBatches   ImportBatch[]
   auditLogs       AuditLog[]
   milkProductions MilkProduction[]
+  feedingRecords  FeedingRecord[]
   healthEpisodes  AnimalHealthEpisode[]
   veterinaryVisits VeterinaryVisit[]
   healthTreatments HealthTreatment[]
@@ -239,6 +240,8 @@ model User {
   auditLogs                AuditLog[]           @relation("AuditActor")
   submittedMilkProductions MilkProduction[]   @relation("MilkProductionSubmitter")
   deletedMilkProductions   MilkProduction[]   @relation("MilkProductionDeleter")
+  recordedFeedingRecords   FeedingRecord[]    @relation("FeedingRecordSubmitter")
+  deletedFeedingRecords    FeedingRecord[]    @relation("FeedingRecordDeleter")
   reportedHealthEpisodes AnimalHealthEpisode[] @relation("HealthEpisodeReporter")
   deletedHealthEpisodes AnimalHealthEpisode[] @relation("HealthEpisodeDeleter")
   submittedVeterinaryVisits VeterinaryVisit[] @relation("VeterinaryVisitSubmitter")
@@ -344,6 +347,7 @@ model Animal {
   statusHistory       AnimalStatusHistory[]
   importRows          ImportRow[]
   milkProductions     MilkProduction[]
+  feedingRecords      FeedingRecord[]
   healthEpisodes      AnimalHealthEpisode[]
   veterinaryVisits    VeterinaryVisit[]
   healthTreatments    HealthTreatment[]
@@ -569,6 +573,31 @@ model MilkProduction {
   @@index([farmId, productionDate, session])
   @@index([farmId, animalId, productionDate])
   @@map("milk_productions")
+}
+
+model FeedingRecord {
+  id                String   @id @default(uuid()) @db.Uuid
+  farmId            String   @db.Uuid
+  animalId          String   @db.Uuid
+  feedingDate       DateTime @db.Date
+  feedingTime       String   @db.VarChar(5)
+  feedName          String   @db.VarChar(120)
+  quantity          Decimal  @db.Decimal(12, 3)
+  unit              String   @db.VarChar(24)
+  notes             String?
+  recordedByUserId  String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  deletedAt         DateTime? @db.Timestamptz(3)
+  deletedByUserId   String?  @db.Uuid
+
+  farm       Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal     Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  recordedBy User   @relation("FeedingRecordSubmitter", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy  User?  @relation("FeedingRecordDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([farmId, feedingDate, feedingTime])
+  @@index([farmId, animalId, feedingDate])
+  @@map("feeding_records")
 }
 
 model AnimalHealthEpisode {

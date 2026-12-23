@@ -1,9 +1,10 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AnimalSex, AnimalStatus, BreedingCycleStatus } from "@prisma/client";
-import { createBreedingService, createHeatRecord, type BreedingActionState } from "@/backend/animals/breeding-actions";
+import { createBreedingService, createCalvingRecord, createHeatRecord, createPregnancyCheck, type BreedingActionState } from "@/backend/animals/breeding-actions";
 
 type HeatRecordView = {
   id: string;
@@ -27,6 +28,44 @@ type BreedingServiceView = {
   recordedBy: { fullName: string };
 };
 
+type PregnancyCheckView = {
+  id: string;
+  checkedAt: Date;
+  outcome: "PREGNANT" | "NOT_PREGNANT" | "INCONCLUSIVE";
+  method: "RECTAL_PALPATION" | "ULTRASOUND" | "OTHER" | null;
+  estimatedCalvingDate: Date | null;
+  estimatedFromServiceId: string | null;
+  examinerName: string | null;
+  notes: string | null;
+  recordedBy: { fullName: string };
+};
+
+type CalfBirthView = {
+  id: string;
+  birthOrder: number;
+  sex: "FEMALE" | "MALE" | null;
+  outcome: "LIVE" | "STILLBORN" | "DIED_AFTER_BIRTH" | "UNKNOWN";
+  notes: string | null;
+  sireService: {
+    id: string;
+    serviceAt: Date;
+    method: "NATURAL_MATING" | "AI";
+    farmBull: { animalCode: string; name: string | null } | null;
+    externalSire: { name: string } | null;
+  } | null;
+  registeredAnimal: { id: string; animalCode: string; name: string | null } | null;
+};
+
+type CalvingRecordView = {
+  id: string;
+  pregnancyCheckId: string | null;
+  calvedAt: Date;
+  outcome: "NORMAL" | "ASSISTED" | "DYSTOCIA" | "ABORTION" | "OTHER";
+  notes: string | null;
+  recordedBy: { fullName: string };
+  calves: CalfBirthView[];
+};
+
 type BreedingCycleView = {
   id: string;
   startedOn: Date;
@@ -35,6 +74,8 @@ type BreedingCycleView = {
   closureReason: string | null;
   heatRecords: HeatRecordView[];
   services: BreedingServiceView[];
+  pregnancyChecks: PregnancyCheckView[];
+  calvingRecord: CalvingRecordView | null;
 };
 
 type FarmBullOption = { id: string; animalCode: string; name: string | null };
@@ -51,8 +92,207 @@ function dateTimeLabel(value: Date) {
   return new Date(value).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" });
 }
 
+function breedingServiceLabel(service: BreedingServiceView) {
+  const sire = service.sireIdentityState === "UNKNOWN" ? "sire unknown"
+    : service.farmBull ? service.farmBull.name || service.farmBull.animalCode
+      : service.externalSire?.name || "sire unavailable";
+  return `${dateTimeLabel(service.serviceAt)} · ${service.method === "AI" ? "AI" : "Natural mating"} · ${sire}`;
+}
+
 function statusLabel(status: BreedingCycleStatus) {
   return status === "OPEN" ? "Open cycle" : status === "PREGNANT" ? "Pregnant" : "Closed";
+}
+
+function pregnancyOutcomeLabel(outcome: PregnancyCheckView["outcome"]) {
+  return outcome === "PREGNANT" ? "Pregnant" : outcome === "NOT_PREGNANT" ? "Not pregnant" : "Inconclusive";
+}
+
+function pregnancyMethodLabel(method: PregnancyCheckView["method"]) {
+  return method === "RECTAL_PALPATION" ? "Rectal palpation"
+    : method === "ULTRASOUND" ? "Ultrasound"
+      : method === "OTHER" ? "Other method" : "Method not recorded";
+}
+
+function calvingOutcomeLabel(outcome: CalvingRecordView["outcome"]) {
+  return outcome === "NORMAL" ? "Normal"
+    : outcome === "ASSISTED" ? "Assisted"
+      : outcome === "DYSTOCIA" ? "Difficult birth (dystocia)"
+        : outcome === "ABORTION" ? "Abortion" : "Other";
+}
+
+function calfOutcomeLabel(outcome: CalfBirthView["outcome"]) {
+  return outcome === "LIVE" ? "Live"
+    : outcome === "STILLBORN" ? "Stillborn"
+      : outcome === "DIED_AFTER_BIRTH" ? "Died after birth" : "Unknown";
+}
+
+type CalfDraft = {
+  sex: "" | "FEMALE" | "MALE";
+  outcome: CalfBirthView["outcome"];
+  sireServiceId: string;
+  notes: string;
+};
+
+const emptyCalf = (): CalfDraft => ({ sex: "", outcome: "UNKNOWN", sireServiceId: "", notes: "" });
+
+function CalvingRecordForm({ animalId, cycle, defaultDateTime }: { animalId: string; cycle: BreedingCycleView; defaultDateTime: string }) {
+  const [state, formAction, pending] = useActionState(createCalvingRecord, initialState);
+  const [calves, setCalves] = useState<CalfDraft[]>([emptyCalf()]);
+  const router = useRouter();
+  const refreshedRecord = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (state.success && state.recordId && refreshedRecord.current !== state.recordId) {
+      refreshedRecord.current = state.recordId;
+      router.refresh();
+    }
+  }, [router, state]);
+
+  function normalizeCalvingForm(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const localInput = form.querySelector<HTMLInputElement>("[data-nairobi-field='calvedAt']");
+    const calvedAtInput = form.elements.namedItem("calvedAt");
+    const calvesInput = form.elements.namedItem("calves");
+    if (calvedAtInput instanceof HTMLInputElement) calvedAtInput.value = localInput?.value ? `${localInput.value}:00+03:00` : "";
+    if (calvesInput instanceof HTMLInputElement) calvesInput.value = JSON.stringify(calves);
+  }
+
+  return <details className="mt-4 rounded-xl border border-border bg-white">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-forest-dark focus-visible:outline-2 focus-visible:outline-forest">
+      <span>Record calving</span><span className="text-xs font-medium text-muted">Open form</span>
+    </summary>
+    <form action={formAction} onSubmit={normalizeCalvingForm} className="space-y-3 border-t border-border p-4">
+      <input type="hidden" name="animalId" value={animalId} />
+      <input type="hidden" name="breedingCycleId" value={cycle.id} />
+      <input type="hidden" name="calvedAt" />
+      <input type="hidden" name="calves" defaultValue="[]" />
+      <label className="block text-xs font-semibold text-forest-dark">Calving date and time (Africa/Nairobi)
+        <input type="datetime-local" data-nairobi-field="calvedAt" required defaultValue={defaultDateTime} className={inputClass} />
+      </label>
+      <label className="block text-xs font-semibold text-forest-dark">Calving outcome
+        <select name="outcome" required defaultValue="NORMAL" className={inputClass}>
+          <option value="NORMAL">Normal</option>
+          <option value="ASSISTED">Assisted</option>
+          <option value="DYSTOCIA">Difficult birth (dystocia)</option>
+          <option value="ABORTION">Abortion</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </label>
+      <label className="block text-xs font-semibold text-forest-dark">Notes (optional)
+        <textarea name="notes" maxLength={2000} rows={2} className={inputClass} />
+      </label>
+      <div className="rounded-xl border border-border p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h4 className="text-sm font-semibold text-forest-dark">Calves</h4><p className="text-xs text-muted">Record each calf separately. Remove all rows if no calf was born.</p></div>
+          <button type="button" disabled={calves.length >= 10} onClick={() => setCalves((current) => [...current, emptyCalf()])} className="min-h-9 rounded-lg border border-sage px-3 text-xs font-semibold text-forest-dark hover:bg-sage-light disabled:opacity-50">Add calf</button>
+        </div>
+        <div className="mt-3 space-y-3">
+          {calves.map((calf, index) => <div key={index} role="group" aria-labelledby={`calf-heading-${index}`} className="rounded-lg bg-surface-muted p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h5 id={`calf-heading-${index}`} className="text-xs font-semibold text-forest-dark">Calf {index + 1}</h5>
+              <button type="button" onClick={() => setCalves((current) => current.filter((_, calfIndex) => calfIndex !== index))} className="text-xs font-semibold text-red-700 hover:underline">Remove</button>
+            </div>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-forest-dark">Sex (optional)
+                <select value={calf.sex} onChange={(event) => setCalves((current) => current.map((item, calfIndex) => calfIndex === index ? { ...item, sex: event.target.value as CalfDraft["sex"] } : item))} className={inputClass}>
+                  <option value="">Unknown</option><option value="FEMALE">Female</option><option value="MALE">Male</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-forest-dark">Birth outcome
+                <select value={calf.outcome} onChange={(event) => setCalves((current) => current.map((item, calfIndex) => calfIndex === index ? { ...item, outcome: event.target.value as CalfBirthView["outcome"] } : item))} className={inputClass}>
+                  <option value="UNKNOWN">Unknown</option><option value="LIVE">Live</option><option value="STILLBORN">Stillborn</option><option value="DIED_AFTER_BIRTH">Died after birth</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-forest-dark sm:col-span-2">Sire service (optional)
+                <select value={calf.sireServiceId} onChange={(event) => setCalves((current) => current.map((item, calfIndex) => calfIndex === index ? { ...item, sireServiceId: event.target.value } : item))} className={inputClass}>
+                  <option value="">Unknown or not recorded</option>
+                  {cycle.services.map((service) => <option key={service.id} value={service.id}>{breedingServiceLabel(service)}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-forest-dark sm:col-span-2">Calf notes (optional)
+                <input value={calf.notes} onChange={(event) => setCalves((current) => current.map((item, calfIndex) => calfIndex === index ? { ...item, notes: event.target.value } : item))} maxLength={2000} className={inputClass} />
+              </label>
+            </div>
+          </div>)}
+          {!calves.length && <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">No individual calf records will be added.</p>}
+        </div>
+      </div>
+      {state.fieldErrors && <ul className="space-y-1 text-xs text-red-700">{Object.entries(state.fieldErrors).flatMap(([field, messages]) => messages.map((message, index) => <li key={`${field}-${index}`}>{field}: {message}</li>))}</ul>}
+      {state.message && <p role={state.success ? "status" : "alert"} className={`rounded-xl px-3.5 py-3 text-sm ${state.success ? "bg-sage-light text-forest-dark" : "bg-red-50 text-red-800"}`}>{state.message}</p>}
+      <button type="submit" disabled={pending} className="min-h-11 rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark disabled:cursor-wait disabled:opacity-60">{pending ? "Saving calving…" : "Save calving record"}</button>
+    </form>
+  </details>;
+}
+
+function PregnancyCheckForm({ animalId, cycle, defaultDateTime }: { animalId: string; cycle: BreedingCycleView; defaultDateTime: string }) {
+  const [state, formAction, pending] = useActionState(createPregnancyCheck, initialState);
+  const [outcome, setOutcome] = useState<PregnancyCheckView["outcome"]>("PREGNANT");
+  const router = useRouter();
+  const refreshedRecord = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (state.success && state.recordId && refreshedRecord.current !== state.recordId) {
+      refreshedRecord.current = state.recordId;
+      router.refresh();
+    }
+  }, [router, state]);
+
+  function normalizeCheckTime(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const localInput = form.querySelector<HTMLInputElement>("[data-nairobi-field='checkedAt']");
+    const hiddenInput = form.elements.namedItem("checkedAt");
+    if (hiddenInput instanceof HTMLInputElement) hiddenInput.value = localInput?.value ? `${localInput.value}:00+03:00` : "";
+  }
+
+  return <details className="mt-4 rounded-xl border border-border bg-white">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-forest-dark focus-visible:outline-2 focus-visible:outline-forest">
+      <span>Record pregnancy check</span><span className="text-xs font-medium text-muted">Open form</span>
+    </summary>
+    <form action={formAction} onSubmit={normalizeCheckTime} className="space-y-3 border-t border-border p-4">
+      <input type="hidden" name="animalId" value={animalId} />
+      <input type="hidden" name="breedingCycleId" value={cycle.id} />
+      <label className="block text-xs font-semibold text-forest-dark">Check date and time (Africa/Nairobi)
+        <input type="datetime-local" data-nairobi-field="checkedAt" required defaultValue={defaultDateTime} className={inputClass} />
+        <input type="hidden" name="checkedAt" />
+      </label>
+      <label className="block text-xs font-semibold text-forest-dark">Result
+        <select name="outcome" value={outcome} onChange={(event) => setOutcome(event.target.value as PregnancyCheckView["outcome"])} className={inputClass}>
+          <option value="PREGNANT">Pregnant</option>
+          <option value="NOT_PREGNANT">Not pregnant</option>
+          <option value="INCONCLUSIVE">Inconclusive</option>
+        </select>
+      </label>
+      <label className="block text-xs font-semibold text-forest-dark">Check method (optional)
+        <select name="method" defaultValue="" className={inputClass}>
+          <option value="">Not recorded</option>
+          <option value="RECTAL_PALPATION">Rectal palpation</option>
+          <option value="ULTRASOUND">Ultrasound</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </label>
+      {outcome === "PREGNANT" && <>
+        <label className="block text-xs font-semibold text-forest-dark">Estimate from breeding service (optional)
+          <select name="estimatedFromServiceId" defaultValue="" className={inputClass}>
+            <option value="">No service selected</option>
+            {cycle.services.map((service) => <option key={service.id} value={service.id}>{breedingServiceLabel(service)}</option>)}
+          </select>
+        </label>
+        <p className="-mt-2 text-xs leading-5 text-muted">Selecting a service estimates calving 283 days after that service. Or enter a manual estimate below, but not both.</p>
+        <label className="block text-xs font-semibold text-forest-dark">Manual estimated calving date (optional)
+          <input type="date" name="estimatedCalvingDate" className={inputClass} />
+        </label>
+      </>}
+      <label className="block text-xs font-semibold text-forest-dark">Examiner (optional)
+        <input name="examinerName" maxLength={200} className={inputClass} />
+      </label>
+      <label className="block text-xs font-semibold text-forest-dark">Notes (optional)
+        <textarea name="notes" maxLength={2000} rows={2} className={inputClass} />
+      </label>
+      {state.fieldErrors && <ul className="space-y-1 text-xs text-red-700">{Object.entries(state.fieldErrors).flatMap(([field, messages]) => messages.map((message, index) => <li key={`${field}-${index}`}>{field}: {message}</li>))}</ul>}
+      {state.message && <p role={state.success ? "status" : "alert"} className={`rounded-xl px-3.5 py-3 text-sm ${state.success ? "bg-sage-light text-forest-dark" : "bg-red-50 text-red-800"}`}>{state.message}</p>}
+      <button type="submit" disabled={pending} className="min-h-11 rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark disabled:cursor-wait disabled:opacity-60">{pending ? "Saving check…" : "Save pregnancy check"}</button>
+    </form>
+  </details>;
 }
 
 export function AnimalBreedingProfile({
@@ -66,6 +306,8 @@ export function AnimalBreedingProfile({
   externalSires,
   canRecordHeat,
   canRecordService,
+  canRecordPregnancyCheck,
+  canRecordCalving,
 }: {
   animalId: string;
   animalCode: string;
@@ -77,6 +319,8 @@ export function AnimalBreedingProfile({
   externalSires: ExternalSireOption[];
   canRecordHeat: boolean;
   canRecordService: boolean;
+  canRecordPregnancyCheck: boolean;
+  canRecordCalving: boolean;
 }) {
   const [heatState, heatFormAction, heatPending] = useActionState(createHeatRecord, initialState);
   const [serviceState, serviceFormAction, servicePending] = useActionState(createBreedingService, initialState);
@@ -156,6 +400,45 @@ export function AnimalBreedingProfile({
               })}
             </ul>
           </div>}
+          {cycle.pregnancyChecks.length > 0 && <div className="mt-4 border-t border-border pt-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Pregnancy checks</h4>
+            <ul className="mt-2 space-y-2">
+              {cycle.pregnancyChecks.map((check) => {
+                const estimatedFrom = check.estimatedFromServiceId
+                  ? cycle.services.find((service) => service.id === check.estimatedFromServiceId)
+                  : null;
+                return <li key={check.id} className="rounded-lg bg-surface-muted p-3">
+                  <p className="text-xs font-semibold text-forest-dark">{dateTimeLabel(check.checkedAt)} · {pregnancyOutcomeLabel(check.outcome)} · {pregnancyMethodLabel(check.method)}</p>
+                  <p className="mt-1 text-xs text-muted">Recorded by {check.recordedBy.fullName || "Unknown user"}{check.examinerName ? ` · Examiner: ${check.examinerName}` : ""}</p>
+                  {check.estimatedCalvingDate && <p className="mt-1 text-xs text-muted">Estimated calving date: {dateLabel(check.estimatedCalvingDate)}{estimatedFrom ? ` (from ${dateTimeLabel(estimatedFrom.serviceAt)})` : ""}</p>}
+                  {check.notes && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-muted">Notes: {check.notes}</p>}
+                </li>;
+              })}
+            </ul>
+          </div>}
+          {cycle.calvingRecord && <div className="mt-4 border-t border-border pt-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Calving record</h4>
+            <p className="mt-2 text-xs font-semibold text-forest-dark">{dateTimeLabel(cycle.calvingRecord.calvedAt)} · {calvingOutcomeLabel(cycle.calvingRecord.outcome)}</p>
+            <p className="mt-1 text-xs text-muted">Recorded by {cycle.calvingRecord.recordedBy.fullName || "Unknown user"}</p>
+            {cycle.calvingRecord.notes && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted">Notes: {cycle.calvingRecord.notes}</p>}
+            {cycle.calvingRecord.calves.length ? <ul className="mt-3 space-y-2">
+              {cycle.calvingRecord.calves.map((calf) => {
+                const sire = calf.sireService?.farmBull
+                  ? calf.sireService.farmBull.name || calf.sireService.farmBull.animalCode
+                  : calf.sireService?.externalSire?.name || null;
+                return <li key={calf.id} className="rounded-lg bg-surface-muted p-3">
+                  <p className="text-xs font-semibold text-forest-dark">Calf {calf.birthOrder} · {calf.sex === "FEMALE" ? "Female" : calf.sex === "MALE" ? "Male" : "Sex unknown"} · {calfOutcomeLabel(calf.outcome)}</p>
+                  {calf.sireService && <p className="mt-1 text-xs text-muted">Sire: {sire || "Unknown"} · {calf.sireService.method === "AI" ? "AI" : "Natural mating"} · {dateTimeLabel(calf.sireService.serviceAt)}</p>}
+                  {calf.notes && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-muted">Notes: {calf.notes}</p>}
+                  {calf.registeredAnimal && <Link href={`/animals/${calf.registeredAnimal.id}`} className="mt-2 inline-flex text-xs font-semibold text-forest underline">View registered calf · {calf.registeredAnimal.name || calf.registeredAnimal.animalCode}</Link>}
+                </li>;
+              })}
+            </ul> : <p className="mt-2 text-xs text-muted">No individual calf records were added.</p>}
+          </div>}
+          {canRecordCalving && cycle.status === "PREGNANT" && !cycle.calvingRecord
+            && <CalvingRecordForm animalId={animalId} cycle={cycle} defaultDateTime={defaultDateTime} />}
+          {canRecordPregnancyCheck && (cycle.status === "OPEN" || cycle.status === "PREGNANT") && cycle.services.length > 0 && !cycle.calvingRecord
+            && <PregnancyCheckForm animalId={animalId} cycle={cycle} defaultDateTime={defaultDateTime} />}
         </li>)}
       </ol> : <p className="mt-4 rounded-xl border border-dashed border-border bg-white px-4 py-3 text-sm text-muted">No breeding cycles have been recorded.</p>}
 

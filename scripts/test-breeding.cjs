@@ -20,7 +20,7 @@ Module._extensions[".ts"] = function (module, filename) {
 };
 
 require("../backend/animals/breeding.test.ts").runBreedingTests().then(() => {
-  console.log("Breeding validation and heat-record workflow tests passed.");
+  console.log("Breeding validation and workflow tests passed.");
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;

@@ -21,6 +21,7 @@
     "test:breeding:schema": "node scripts/test-breeding-schema.cjs",
     "test:lifecycle": "node scripts/test-lifecycle.cjs",
     "test:milk": "node scripts/test-milk.cjs",
+    "test:feeding": "node scripts/test-feeding.cjs",
     "test:operators": "node scripts/test-operators.cjs",
     "farm:bootstrap": "node --env-file-if-exists=.env backend/scripts/bootstrap-farm.mjs",
     "auth:provision-owner": "node --env-file-if-exists=.env backend/scripts/provision-owner.mjs",

@@ -17,6 +17,8 @@ const farmId = "11111111-1111-4111-8111-111111111111";
 const animalId = "22222222-2222-4222-8222-222222222222";
 const foreignAnimalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const userId = "33333333-3333-4333-8333-333333333333";
+const cycleId = "66666666-6666-4666-8666-666666666666";
+const serviceId = "77777777-7777-4777-8777-777777777777";
 const state: {
   role: string;
   animal: { id: string; farmId: string; sex: string; status: string } | null;
@@ -25,25 +27,57 @@ const state: {
   cycles: any[];
   records: any[];
   services: any[];
+  pregnancyChecks: any[];
+  calvingRecords: any[];
+  calfBirths: any[];
   audits: any[];
   calls: any[];
   revalidatedPaths: string[];
   failAudit: boolean;
   nextId: number;
   txTail: Promise<void>;
-} = { role: "OWNER", animal: null, farmBulls: [], externalSires: [], cycles: [], records: [], services: [], audits: [], calls: [], revalidatedPaths: [], failAudit: false, nextId: 0, txTail: Promise.resolve() };
+} = { role: "OWNER", animal: null, farmBulls: [], externalSires: [], cycles: [], records: [], services: [], pregnancyChecks: [], calvingRecords: [], calfBirths: [], audits: [], calls: [], revalidatedPaths: [], failAudit: false, nextId: 0, txTail: Promise.resolve() };
 
 const snapshot = () => ({
   cycles: structuredClone(state.cycles),
   records: structuredClone(state.records),
   services: structuredClone(state.services),
+  pregnancyChecks: structuredClone(state.pregnancyChecks),
+  calvingRecords: structuredClone(state.calvingRecords),
+  calfBirths: structuredClone(state.calfBirths),
+  externalSires: structuredClone(state.externalSires),
   audits: structuredClone(state.audits),
   nextId: state.nextId,
+});
+const validPregnancyCheck = (overrides: Record<string, string> = {}) => form({
+  animalId,
+  breedingCycleId: cycleId,
+  checkedAt: "2025-03-20T09:30:00+03:00",
+  outcome: "PREGNANT",
+  method: "ULTRASOUND",
+  estimatedFromServiceId: "",
+  estimatedCalvingDate: "",
+  examinerName: "Farm Vet",
+  notes: "",
+  ...overrides,
+});
+const validCalvingRecord = (overrides: Record<string, string> = {}) => form({
+  animalId,
+  breedingCycleId: cycleId,
+  calvedAt: "2025-12-20T09:30:00+03:00",
+  outcome: "NORMAL",
+  notes: "",
+  calves: JSON.stringify([{ sex: "FEMALE", outcome: "LIVE", sireServiceId: serviceId, notes: "" }]),
+  ...overrides,
 });
 const restore = (value: ReturnType<typeof snapshot>) => {
   state.cycles = value.cycles;
   state.records = value.records;
   state.services = value.services;
+  state.pregnancyChecks = value.pregnancyChecks;
+  state.calvingRecords = value.calvingRecords;
+  state.calfBirths = value.calfBirths;
+  state.externalSires = value.externalSires;
   state.audits = value.audits;
   state.nextId = value.nextId;
 };
@@ -55,9 +89,17 @@ const transaction = {
     return state.animal && state.animal.id === values[0] && state.animal.farmId === values[1] ? [{ ...state.animal }] : [];
   },
   breedingCycle: {
-    findFirst: async ({ where }: any) => state.cycles.find((cycle) =>
-      cycle.farmId === where.farmId && cycle.animalId === where.animalId && cycle.deletedAt === null && where.status.in.includes(cycle.status),
-    ) ?? null,
+    findFirst: async ({ where }: any) => {
+      const statuses = where.status?.in ?? (where.status ? [where.status] : []);
+      return state.cycles.find((cycle) =>
+        (where.id === undefined || cycle.id === where.id) && cycle.farmId === where.farmId && cycle.animalId === where.animalId && cycle.deletedAt === null && statuses.includes(cycle.status),
+      ) ?? null;
+    },
+    update: async ({ where, data }: any) => {
+      const cycle = state.cycles.find((item) => item.id === where.id && item.farmId === where.farmId && item.animalId === where.animalId);
+      if (cycle) Object.assign(cycle, data);
+      return cycle;
+    },
     create: async ({ data }: any) => {
       const cycle = { id: makeId(), deletedAt: null, closedAt: null, ...data };
       state.cycles.push(cycle);
@@ -78,14 +120,63 @@ const transaction = {
   },
   externalSire: {
     findFirst: async ({ where }: any) => state.externalSires.find((sire) =>
-      sire.id === where.id && sire.farmId === where.farmId && sire.isActive === where.isActive,
+      sire.id === where.id && sire.farmId === where.farmId && (where.isActive === undefined || sire.isActive === where.isActive),
     ) ?? null,
+    create: async ({ data }: any) => {
+      const sire = { id: makeId(), isActive: true, deactivatedAt: null, deactivatedByUserId: null, ...data };
+      state.externalSires.push(sire);
+      return { id: sire.id };
+    },
+    update: async ({ where, data }: any) => {
+      const sire = state.externalSires.find((item) => item.id === where.id && item.farmId === where.farmId);
+      if (sire) Object.assign(sire, data);
+      return sire;
+    },
   },
   breedingService: {
+    findFirst: async ({ where }: any) => state.services
+      .filter((service) => service.farmId === where.farmId && service.animalId === where.animalId
+        && service.breedingCycleId === where.breedingCycleId
+        && (where.id === undefined || service.id === where.id)
+        && (service.deletedAt ?? null) === where.deletedAt)
+      .sort((left, right) => left.serviceAt.getTime() - right.serviceAt.getTime())[0] ?? null,
+    findMany: async ({ where }: any) => state.services.filter((service) =>
+      where.id.in.includes(service.id) && service.farmId === where.farmId && service.animalId === where.animalId
+      && service.breedingCycleId === where.breedingCycleId && (service.deletedAt ?? null) === where.deletedAt,
+    ).map(({ id }) => ({ id })),
     create: async ({ data }: any) => {
       const service = { id: makeId(), ...data };
       state.services.push(service);
       return { id: service.id };
+    },
+  },
+  pregnancyCheck: {
+    findFirst: async ({ where }: any) => {
+      const outcomes = where.outcome?.in ?? (where.outcome ? [where.outcome] : null);
+      return state.pregnancyChecks
+        .filter((check) => check.farmId === where.farmId && check.animalId === where.animalId
+          && check.breedingCycleId === where.breedingCycleId && (!outcomes || outcomes.includes(check.outcome))
+          && (check.deletedAt ?? null) === where.deletedAt)
+        .sort((left, right) => right.checkedAt.getTime() - left.checkedAt.getTime())[0] ?? null;
+    },
+    create: async ({ data }: any) => {
+      const check = { id: makeId(), ...data };
+      state.pregnancyChecks.push(check);
+      return { id: check.id };
+    },
+  },
+  calvingRecord: {
+    create: async ({ data }: any) => {
+      const calving = { id: makeId(), ...data };
+      state.calvingRecords.push(calving);
+      return { id: calving.id };
+    },
+  },
+  calfBirth: {
+    createMany: async ({ data }: any) => {
+      const calves = data.map((item: any) => ({ id: makeId(), ...item }));
+      state.calfBirths.push(...calves);
+      return { count: calves.length };
     },
   },
   auditLog: {
@@ -131,6 +222,9 @@ function reset(animal: { id?: string; farmId?: string; sex?: string; status?: st
   state.cycles = [];
   state.records = [];
   state.services = [];
+  state.pregnancyChecks = [];
+  state.calvingRecords = [];
+  state.calfBirths = [];
   state.audits = [];
   state.calls = [];
   state.revalidatedPaths = [];
@@ -174,7 +268,10 @@ export async function runBreedingTests() {
     "@/backend/auth/authorization": {
       authorizeFarmPermission: async (permission: string) => {
         state.calls.push(["authorize", permission]);
-        return ["OWNER", "OPERATOR"].includes(state.role)
+        const allowed = permission === "breeding.externalSires.manage"
+          ? state.role === "OWNER"
+          : ["OWNER", "OPERATOR"].includes(state.role);
+        return allowed
           ? { authorized: true, context: { farm: { id: farmId }, user: { id: userId }, role: state.role } }
           : { authorized: false, reason: "permission-denied" };
       },
@@ -196,6 +293,30 @@ export async function runBreedingTests() {
   assert.equal(validation.getNairobiCalendarDate(new Date("2025-03-10T21:30:00.000Z")), "2025-03-11", "cycle dates use the Africa/Nairobi calendar day");
   assert.equal(validation.toBreedingDate("2025-03-10").toISOString(), "2025-03-10T00:00:00.000Z");
   assert.equal(validation.timestampIsNotFuture("2099-01-01T10:00:00Z"), false);
+  assert.equal(validation.pregnancyCheckSchema.safeParse({
+    animalId, breedingCycleId: cycleId, checkedAt: "2025-03-20T09:30:00+03:00", outcome: "PREGNANT",
+    method: "ULTRASOUND", estimatedFromServiceId: "44444444-4444-4444-8444-444444444444", examinerName: "Vet",
+  }).success, true);
+  assert.equal(validation.pregnancyCheckSchema.safeParse({
+    animalId, breedingCycleId: cycleId, checkedAt: "2025-03-20T09:30:00+03:00", outcome: "NOT_PREGNANT",
+    estimatedCalvingDate: "2025-12-18",
+  }).success, false, "only pregnant checks can include an estimated calving date");
+  assert.equal(validation.pregnancyCheckSchema.safeParse({
+    animalId, breedingCycleId: cycleId, checkedAt: "2025-03-20T09:30:00+03:00", outcome: "PREGNANT",
+    estimatedFromServiceId: "44444444-4444-4444-8444-444444444444", estimatedCalvingDate: "2025-12-18",
+  }).success, false, "a manual estimate cannot be combined with a service-based estimate");
+  assert.equal(validation.estimateCalvingDateFromService(new Date("2025-03-10T07:30:00.000Z")).toISOString(), "2025-12-18T00:00:00.000Z");
+  assert.equal(validation.calvingRecordSchema.safeParse({
+    animalId, breedingCycleId: cycleId, calvedAt: "2025-12-20T09:30:00+03:00", outcome: "NORMAL",
+    notes: "", calves: JSON.stringify([{ sex: "FEMALE", outcome: "LIVE", sireServiceId: serviceId, notes: "" }]),
+  }).success, true);
+  assert.equal(validation.calvingRecordSchema.safeParse({
+    animalId, breedingCycleId: cycleId, calvedAt: "2025-12-20T09:30:00+03:00", outcome: "NORMAL", calves: "not-json",
+  }).success, false, "malformed calf details are rejected");
+  assert.equal(validation.calvingRecordSchema.safeParse({
+    animalId, breedingCycleId: cycleId, calvedAt: "2025-12-20T09:30:00+03:00", outcome: "NORMAL",
+    calves: JSON.stringify(Array.from({ length: 11 }, () => ({ outcome: "UNKNOWN" }))),
+  }).success, false, "one calving is limited to ten calf records");
 
   reset();
   const first = await actions.createHeatRecord(initial, validHeat());
@@ -273,6 +394,197 @@ export async function runBreedingTests() {
   state.cycles.push({ id: "pregnant-cycle", farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
   assert.equal((await actions.createBreedingService(initial, validService())).success, false, "services cannot be added to pregnant cycles");
 
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  const pregnantCheck = await actions.createPregnancyCheck(initial, validPregnancyCheck({ estimatedFromServiceId: serviceId }));
+  assert.equal(pregnantCheck.success, true, pregnantCheck.message);
+  assert.equal(state.pregnancyChecks.length, 1);
+  assert.equal(state.pregnancyChecks[0].farmId, farmId);
+  assert.equal(state.pregnancyChecks[0].recordedByUserId, userId);
+  assert.equal(state.pregnancyChecks[0].estimatedCalvingDate.toISOString(), "2025-12-18T00:00:00.000Z");
+  assert.equal(state.pregnancyChecks[0].estimatedFromServiceId, serviceId);
+  assert.equal(state.cycles[0].status, "PREGNANT");
+  assert.equal(state.audits[0].action, "BREEDING_PREGNANCY_CHECK_CREATED");
+  assert.ok(state.revalidatedPaths.includes(`/animals/${animalId}`));
+  const negativeCheck = await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    checkedAt: "2025-03-21T09:30:00+03:00",
+    outcome: "NOT_PREGNANT",
+  }));
+  assert.equal(negativeCheck.success, true);
+  assert.equal(state.cycles[0].status, "OPEN", "a negative result reopens the cycle");
+  const inconclusiveCheck = await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    checkedAt: "2025-03-22T09:30:00+03:00",
+    outcome: "INCONCLUSIVE",
+  }));
+  assert.equal(inconclusiveCheck.success, true);
+  assert.equal(state.cycles[0].status, "OPEN", "an inconclusive result does not change cycle status");
+  const olderPregnancyCheck = await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    checkedAt: "2025-03-15T09:30:00+03:00",
+    outcome: "PREGNANT",
+  }));
+  assert.equal(olderPregnancyCheck.success, true);
+  assert.equal(state.cycles[0].status, "OPEN", "a backdated check does not override the newer negative result");
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    checkedAt: "2099-01-01T10:00:00+03:00",
+  }))).success, false, "future pregnancy checks are rejected");
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    checkedAt: "2025-03-09T09:30:00+03:00",
+  }))).success, false, "checks cannot predate the breeding service");
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck({
+    outcome: "NOT_PREGNANT",
+    estimatedFromServiceId: serviceId,
+  }))).success, false, "negative checks cannot include an estimated calving date");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  const calving = await actions.createCalvingRecord(initial, validCalvingRecord());
+  assert.equal(calving.success, true, calving.message);
+  assert.equal(state.calvingRecords.length, 1);
+  assert.equal(state.calvingRecords[0].pregnancyCheckId, state.pregnancyChecks[0].id);
+  assert.equal(state.calvingRecords[0].recordedByUserId, userId);
+  assert.equal(state.calfBirths.length, 1);
+  assert.equal(state.calfBirths[0].birthOrder, 1);
+  assert.equal(state.calfBirths[0].sex, "FEMALE");
+  assert.equal(state.calfBirths[0].sireServiceId, serviceId);
+  assert.equal(state.calfBirths[0].recordedByUserId, userId);
+  assert.equal(state.cycles[0].status, "CLOSED");
+  assert.equal(state.cycles[0].closureReason, "Calving recorded");
+  assert.equal(state.cycles[0].closedAt.toISOString(), "2025-12-20T06:30:00.000Z");
+  assert.equal(state.audits[0].action, "BREEDING_CALVING_RECORDED");
+  assert.equal(state.audits[0].details.calfCount, 1);
+  assert.ok(state.revalidatedPaths.includes(`/animals/${animalId}`));
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord())).success, false, "a cycle cannot be calved twice");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({
+    calvedAt: "2025-03-19T09:30:00+03:00",
+    outcome: "ABORTION",
+    calves: "[]",
+  }))).success, false, "calving cannot predate pregnancy confirmation");
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({
+    calvedAt: "2099-01-01T09:30:00+03:00",
+  }))).success, false, "future calving is rejected");
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({
+    calves: JSON.stringify([{ outcome: "LIVE", sireServiceId: "99999999-9999-4999-8999-999999999999" }]),
+  }))).success, false, "calf sire references must belong to this cycle");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  const abortion = await actions.createCalvingRecord(initial, validCalvingRecord({
+    calvedAt: "2025-03-22T09:30:00+03:00",
+    outcome: "ABORTION",
+    calves: "[]",
+  }));
+  assert.equal(abortion.success, true, "an abortion record can be saved without individual calf rows");
+  assert.equal(state.calfBirths.length, 0);
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({ calves: "[]" }))).success, false, "calving requires a confirmed pregnancy check");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push(
+    { id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId, checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null },
+    { id: "99999999-9999-4999-8999-999999999999", farmId, animalId, breedingCycleId: cycleId, checkedAt: new Date("2025-03-21T06:30:00.000Z"), outcome: "NOT_PREGNANT", deletedAt: null },
+  );
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord())).success, false, "a later negative check prevents calving even if cycle status is stale");
+
+  reset({ sex: "MALE" });
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({ calves: "[]" }))).success, false, "male animals cannot receive calving records");
+
+  reset();
+  state.role = "OPERATOR";
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord({ calves: "[]" }))).success, true, "operators can record calving under breeding-create permission");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "PREGNANT", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null, calvingRecord: null });
+  state.pregnancyChecks.push({
+    id: "88888888-8888-4888-8888-888888888888", farmId, animalId, breedingCycleId: cycleId,
+    checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", deletedAt: null,
+  });
+  state.failAudit = true;
+  assert.equal((await actions.createCalvingRecord(initial, validCalvingRecord())).success, false, "audit failure is surfaced");
+  assert.equal(state.calvingRecords.length, 0, "audit failure rolls back the calving record");
+  assert.equal(state.calfBirths.length, 0, "audit failure rolls back calf records");
+  assert.equal(state.cycles[0].status, "PREGNANT", "audit failure rolls back the cycle closure");
+
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck())).success, false, "pregnancy checks require a recorded breeding service");
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  state.cycles[0].calvingRecord = { id: "calving-1" };
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck())).success, false, "a calved cycle cannot receive a pregnancy check");
+
+  reset({ sex: "MALE" });
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck())).success, false, "male animals cannot receive pregnancy checks");
+
+  reset();
+  state.role = "OPERATOR";
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  assert.equal((await actions.createPregnancyCheck(initial, validPregnancyCheck())).success, true, "operators can record pregnancy checks under breeding-create permission");
+
+  reset();
+  const createdExternalSire = await actions.createExternalSire(initial, form({
+    name: "AI Sire 27",
+    sireType: "AI_SEMEN",
+    externalCode: "AI-27",
+    breedName: "Friesian",
+    notes: "Supplier catalogue entry",
+  }));
+  assert.equal(createdExternalSire.success, true, createdExternalSire.message);
+  assert.equal(state.externalSires.length, 1);
+  assert.equal(state.externalSires[0].farmId, farmId);
+  assert.equal(state.externalSires[0].createdByUserId, userId);
+  assert.equal(state.externalSires[0].externalCode, "AI-27");
+  assert.equal(state.audits[0].action, "EXTERNAL_SIRE_CREATED");
+  assert.ok(state.revalidatedPaths.includes("/breeding/sires"));
+  const sireId = state.externalSires[0].id;
+  const deactivated = await actions.deactivateExternalSire(initial, form({ sireId }));
+  assert.equal(deactivated.success, true);
+  assert.equal(state.externalSires[0].isActive, false);
+  assert.equal(state.externalSires[0].deactivatedByUserId, userId);
+  assert.equal(state.audits.at(-1).action, "EXTERNAL_SIRE_DEACTIVATED");
+  const reactivated = await actions.reactivateExternalSire(initial, form({ sireId }));
+  assert.equal(reactivated.success, true);
+  assert.equal(state.externalSires[0].isActive, true);
+  assert.equal(state.externalSires[0].deactivatedAt, null);
+  assert.equal(state.audits.at(-1).action, "EXTERNAL_SIRE_REACTIVATED");
+  assert.equal((await actions.createExternalSire(initial, form({ name: " ", sireType: "BOTH" }))).success, false, "blank sire names are rejected");
+
+  reset();
+  state.role = "OPERATOR";
+  assert.equal((await actions.createExternalSire(initial, form({ name: "Unauthorized", sireType: "AI_SEMEN" }))).success, false, "operators cannot manage the external sire catalogue");
+  assert.equal(state.externalSires.length, 0);
+
   const future = await actions.createHeatRecord(initial, validHeat({ observedAt: "2099-01-01T10:00:00+03:00" }));
   assert.equal(future.success, false);
   assert.equal(state.records.length, 0, "future heat entries do not persist");
@@ -282,7 +594,7 @@ export async function runBreedingTests() {
   assert.equal(forged.success, false, "client-supplied farm data is rejected");
 
   reset();
-  state.cycles.push({ id: "cycle-1", farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-11T00:00:00.000Z"), deletedAt: null });
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-11T00:00:00.000Z"), deletedAt: null });
   const beforeCycle = await actions.createHeatRecord(initial, validHeat());
   assert.equal(beforeCycle.success, false, "heat observations cannot predate the open cycle");
   assert.equal(state.records.length, 0);
@@ -326,16 +638,27 @@ export async function runBreedingTests() {
   assert.equal(state.cycles.length, 0, "audit failure rolls back the newly opened cycle");
   assert.equal(state.records.length, 0, "audit failure rolls back the heat observation");
 
+  reset();
+  state.cycles.push({ id: cycleId, farmId, animalId, status: "OPEN", startedOn: new Date("2025-03-01T00:00:00.000Z"), deletedAt: null });
+  state.services.push({ id: serviceId, farmId, animalId, breedingCycleId: cycleId, serviceAt: new Date("2025-03-10T07:30:00.000Z"), deletedAt: null });
+  state.failAudit = true;
+  const pregnancyCheckRollback = await actions.createPregnancyCheck(initial, validPregnancyCheck());
+  assert.equal(pregnancyCheckRollback.success, false);
+  assert.equal(state.pregnancyChecks.length, 0, "failed pregnancy-check audit rolls back the new check");
+  assert.equal(state.cycles[0].status, "OPEN", "failed pregnancy-check audit rolls back the cycle transition");
+
   const React = require("react");
   const component = load("frontend/animals/components/animal-breeding-profile.tsx", {
     react: { ...React, useActionState: () => [initial, "mock-action", false] },
     "next/navigation": { useRouter: () => ({ refresh: () => undefined }) },
-    "@/backend/animals/breeding-actions": { createHeatRecord: async () => initial, createBreedingService: async () => initial },
+    "@/backend/animals/breeding-actions": { createHeatRecord: async () => initial, createBreedingService: async () => initial, createPregnancyCheck: async () => initial, createCalvingRecord: async () => initial },
   });
   const render = (sex = "FEMALE", canRecordHeat = true, cycles: any[] = []) => require("react-dom/server").renderToStaticMarkup(
     React.createElement(component.AnimalBreedingProfile, {
       animalId, animalCode: "JT-001", sex, animalStatus: "ACTIVE", defaultDateTime: "2026-06-15T12:00", cycles, canRecordHeat,
       farmBulls: [], externalSires: [], canRecordService: cycles.some((cycle) => cycle.status === "OPEN"),
+      canRecordPregnancyCheck: cycles.some((cycle) => ["OPEN", "PREGNANT"].includes(cycle.status) && cycle.services.length > 0),
+      canRecordCalving: cycles.some((cycle) => cycle.status === "PREGNANT" && !cycle.calvingRecord && cycle.pregnancyChecks.some((check: any) => check.outcome === "PREGNANT")),
     }),
   );
   const femaleMarkup = render();
@@ -343,11 +666,47 @@ export async function runBreedingTests() {
   assert.match(femaleMarkup, /Record heat observation/);
   assert.match(femaleMarkup, /saving this observation will open one/);
   assert.doesNotMatch(femaleMarkup, /Record breeding service/, "services are unavailable until a cycle is open");
-  const openCycleMarkup = render("FEMALE", true, [{ id: "open", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "OPEN", closedAt: null, closureReason: null, heatRecords: [], services: [] }]);
+  const openCycleMarkup = render("FEMALE", true, [{ id: "open", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "OPEN", closedAt: null, closureReason: null, heatRecords: [], services: [], pregnancyChecks: [], calvingRecord: null }]);
   assert.match(openCycleMarkup, /Record breeding service/);
   assert.match(openCycleMarkup, /Sire identity/);
   assert.match(openCycleMarkup, /AI semen sire/);
+  const serviceCycleMarkup = render("FEMALE", false, [{
+    id: "serviced", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "OPEN", closedAt: null, closureReason: null,
+    heatRecords: [], services: [{
+      id: "service-1", serviceAt: new Date("2025-03-10T07:30:00.000Z"), method: "AI", sireIdentityState: "UNKNOWN",
+      semenBatch: null, providerName: null, technicianName: null, notes: null, farmBull: null, externalSire: null, recordedBy: { fullName: "Operator" },
+    }],
+    pregnancyChecks: [], calvingRecord: null,
+  }]);
+  assert.match(serviceCycleMarkup, /Record pregnancy check/);
+  assert.match(serviceCycleMarkup, /283 days after that service/);
+  const pregnantCycleMarkup = render("FEMALE", false, [{
+    id: "pregnant", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "PREGNANT", closedAt: null, closureReason: null,
+    heatRecords: [], services: [{
+      id: "service-1", serviceAt: new Date("2025-03-10T07:30:00.000Z"), method: "AI", sireIdentityState: "UNKNOWN",
+      semenBatch: null, providerName: null, technicianName: null, notes: null, farmBull: null, externalSire: null, recordedBy: { fullName: "Operator" },
+    }],
+    pregnancyChecks: [{
+      id: "check-1", checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", method: "ULTRASOUND",
+      estimatedCalvingDate: new Date("2025-12-18T00:00:00.000Z"), estimatedFromServiceId: "service-1", examinerName: "Vet", notes: null, recordedBy: { fullName: "Operator" },
+    }],
+    calvingRecord: null,
+  }]);
+  assert.match(pregnantCycleMarkup, /Record calving/);
+  assert.match(pregnantCycleMarkup, /Add calf/);
+  assert.doesNotMatch(render("FEMALE", false, [{
+    id: "calved", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "PREGNANT", closedAt: null, closureReason: null,
+    heatRecords: [], services: [{
+      id: "service-1", serviceAt: new Date("2025-03-10T07:30:00.000Z"), method: "AI", sireIdentityState: "UNKNOWN",
+      semenBatch: null, providerName: null, technicianName: null, notes: null, farmBull: null, externalSire: null, recordedBy: { fullName: "Operator" },
+    }],
+    pregnancyChecks: [{ id: "check-1", checkedAt: new Date("2025-03-20T06:30:00.000Z"), outcome: "PREGNANT", method: "ULTRASOUND", estimatedCalvingDate: null, estimatedFromServiceId: null, examinerName: null, notes: null, recordedBy: { fullName: "Operator" } }],
+    calvingRecord: {
+      id: "calving-1", pregnancyCheckId: "check-1", calvedAt: new Date("2025-12-20T06:30:00.000Z"), outcome: "NORMAL",
+      notes: null, recordedBy: { fullName: "Operator" }, calves: [],
+    },
+  }]), /Record pregnancy check|Record calving/, "a calved cycle cannot receive another breeding outcome");
   assert.match(render("MALE"), /recorded for female animals/);
   assert.doesNotMatch(render("MALE"), /Record heat observation/);
-  assert.match(render("FEMALE", false, [{ id: "pregnant", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "PREGNANT", closedAt: null, closureReason: null, heatRecords: [], services: [] }]), /current pregnancy must be resolved/);
+  assert.match(render("FEMALE", false, [{ id: "pregnant", startedOn: new Date("2025-03-01T00:00:00.000Z"), status: "PREGNANT", closedAt: null, closureReason: null, heatRecords: [], services: [], pregnancyChecks: [], calvingRecord: null }]), /current pregnancy must be resolved/);
 }

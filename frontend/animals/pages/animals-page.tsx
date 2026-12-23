@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import type { AnimalSex } from "@prisma/client";
+import type { AnimalSex, AnimalStatus } from "@prisma/client";
 import { AnimalRegistrationForm } from "@/frontend/animals/components/animal-registration-form";
 import { getAnimalsPageData } from "@/backend/animals/queries";
 
@@ -9,28 +9,45 @@ const sexLabel: Record<AnimalSex, string> = {
   MALE: "Male",
 };
 
+const animalStatuses: { value: AnimalStatus; label: string }[] = [
+  { value: "ACTIVE", label: "Active" },
+  { value: "SOLD", label: "Sold" },
+  { value: "DECEASED", label: "Deceased" },
+  { value: "TRANSFERRED", label: "Transferred" },
+  { value: "MISSING", label: "Missing" },
+  { value: "CULLED", label: "Culled" },
+];
+
 function dateLabel(value: Date | null) {
   return value
     ? value.toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
     : "—";
 }
 
-function SetupMessage({ children }: { children: React.ReactNode }) {
+function SetupMessage({ children, title = "Animal registration is unavailable" }: { children: React.ReactNode; title?: string }) {
   return (
     <section role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 sm:p-6">
-      <h2 className="font-semibold">Animal registration is unavailable</h2>
+      <h2 className="font-semibold">{title}</h2>
       <p className="mt-1 leading-6">{children}</p>
-      <p className="mt-3 text-amber-900">
+      {title === "Animal registration is unavailable" && <p className="mt-3 text-amber-900">
         An administrator can configure the farm with the documented <code className="rounded bg-amber-100 px-1.5 py-0.5">npm run farm:bootstrap</code> command.
-      </p>
+      </p>}
     </section>
   );
+}
+
+function pageHref(search: string, status: AnimalStatus | "ALL", direction: "after" | "before", cursor: string) {
+  const params = new URLSearchParams();
+  if (search) params.set("q", search);
+  if (status !== "ALL") params.set("status", status);
+  params.set(direction, cursor);
+  return `/animals?${params.toString()}`;
 }
 
 async function AnimalWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; status?: string | string[]; after?: string | string[]; before?: string | string[] }>;
 }) {
   const workspace = await getAnimalsPageData(searchParams);
 
@@ -46,8 +63,14 @@ async function AnimalWorkspace({
   if (workspace.status === "forbidden") {
     return <SetupMessage>Your farm role does not permit access to animal records.</SetupMessage>;
   }
+  if (workspace.status === "invalid-cursor") {
+    return <SetupMessage title="Animal list page is invalid">The page cursor is malformed or does not match the current search and status filter. Return to the first page and try again.</SetupMessage>;
+  }
+  if (workspace.status === "invalid-filter") {
+    return <SetupMessage title="Animal status filter is invalid">Choose one of the available animal statuses and submit the filter again.</SetupMessage>;
+  }
 
-  const { search, animals, breeds, farmName, canRegisterAnimals, canImportAnimals } = workspace;
+  const { search, statusFilter, animals, breeds, farmName, canRegisterAnimals, canImportAnimals, pageSize, hasPreviousPage, hasNextPage, previousCursor, nextCursor } = workspace;
   return (
       <>
         <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:flex-row sm:items-end sm:justify-between sm:p-6">
@@ -58,24 +81,33 @@ async function AnimalWorkspace({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {canImportAnimals && <Link href="/animals/import" className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-surface px-3.5 text-sm font-semibold text-forest hover:bg-surface-muted">Bulk import</Link>}
-            <p className="text-sm text-muted">{animals.length === 100 ? "Latest 100 records" : `${animals.length} ${animals.length === 1 ? "animal" : "animals"}`}</p>
+            <p className="text-sm text-muted">{animals.length} on this page</p>
           </div>
         </div>
 
-        <form action="/animals" method="get" role="search" className="mb-5 flex flex-col gap-2 rounded-2xl border border-border bg-surface p-3 shadow-sm sm:flex-row sm:items-center">
-          <label htmlFor="animal-search" className="sr-only">Search by code, name, or identifier</label>
-          <input
-            id="animal-search"
-            type="search"
-            name="q"
-            maxLength={100}
-            defaultValue={search}
-            placeholder="Search code, name, or identifier"
-            className="min-h-11 w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm outline-none transition placeholder:text-[#879188] focus:border-forest focus:ring-2 focus:ring-sage-light sm:max-w-md"
-          />
+        <form action="/animals" method="get" role="search" className="mb-5 grid gap-3 rounded-2xl border border-border bg-surface p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+          <div>
+            <label htmlFor="animal-search" className="text-xs font-semibold text-forest-dark">Search animals</label>
+            <input
+              id="animal-search"
+              type="search"
+              name="q"
+              maxLength={100}
+              defaultValue={search}
+              placeholder="Code, name, or identifier"
+              className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm outline-none transition placeholder:text-[#879188] focus:border-forest focus:ring-2 focus:ring-sage-light"
+            />
+          </div>
+          <div>
+            <label htmlFor="animal-status" className="text-xs font-semibold text-forest-dark">Status</label>
+            <select id="animal-status" name="status" defaultValue={statusFilter} className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-sage-light sm:min-w-44">
+              <option value="ALL">All statuses</option>
+              {animalStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
           <div className="flex gap-2">
-            <button type="submit" className="min-h-11 rounded-xl bg-forest px-5 text-sm font-semibold text-white hover:bg-forest-dark">Search</button>
-            {search && <Link href="/animals" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-4 text-sm font-medium text-foreground hover:bg-surface-muted">Clear</Link>}
+            <button type="submit" className="min-h-11 rounded-xl bg-forest px-5 text-sm font-semibold text-white hover:bg-forest-dark">Apply</button>
+            {(search || statusFilter !== "ALL") && <Link href="/animals" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-4 text-sm font-medium text-foreground hover:bg-surface-muted">Reset</Link>}
           </div>
         </form>
 
@@ -111,9 +143,10 @@ async function AnimalWorkspace({
               ))}
               {animals.length === 0 && (
                 <tr><td colSpan={6} className="px-4 py-12 text-center">
-                  {search ? <>
-                    <p className="font-medium text-foreground">No animals match this search.</p>
-                    <p className="mt-1 text-sm text-muted">Try a different code, name, or identifier.</p>
+                  {search || statusFilter !== "ALL" ? <>
+                    <p className="font-medium text-foreground">No animals match these filters.</p>
+                    <p className="mt-1 text-sm text-muted">Try another search or status, or reset the filters.</p>
+                    <Link href="/animals" className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-border bg-white px-4 text-sm font-semibold text-forest hover:bg-surface-muted">Reset filters</Link>
                   </> : <div className="mx-auto flex max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-[#fafbf8] text-left sm:flex-row">
                     <div
                       role="img"
@@ -133,7 +166,13 @@ async function AnimalWorkspace({
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-xs text-muted">The list shows the 100 most recently registered animals. Scroll horizontally on smaller screens to see all columns.</p>
+        <div className="mt-3 flex flex-col gap-3 rounded-xl border border-border bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-muted">Showing {animals.length} matching {animals.length === 1 ? "animal" : "animals"} on this page, up to {pageSize}. This is not the total herd count.</p>
+          <nav aria-label="Animal list pages" className="flex flex-wrap gap-2">
+            {hasPreviousPage && previousCursor && <Link href={pageHref(search, statusFilter, "before", previousCursor)} className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-white px-4 text-sm font-semibold text-forest hover:bg-surface-muted">Previous page</Link>}
+            {hasNextPage && nextCursor && <Link href={pageHref(search, statusFilter, "after", nextCursor)} className="inline-flex min-h-10 items-center justify-center rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:bg-forest-dark">Next page</Link>}
+          </nav>
+        </div>
 
         {canRegisterAnimals && <section id="register-animal" className="mt-8 scroll-mt-32" aria-label="Register an animal">
           <AnimalRegistrationForm breeds={breeds} />
@@ -145,7 +184,7 @@ async function AnimalWorkspace({
 export default function AnimalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; status?: string | string[]; after?: string | string[]; before?: string | string[] }>;
 }) {
   return (
     <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-9 lg:px-8">

@@ -206,8 +206,8 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       const relationships = valid.flatMap(({ input }) => {
         const offspringId = ids.get(animalCodeKey(input!.animalCode))!;
         const result = [];
-        if (input!.damAnimalCode) result.push({ offspringId, parentId: ids.get(animalCodeKey(input!.damAnimalCode))!, relationshipType: "DAM" as const });
-        if (input!.sireAnimalCode) result.push({ offspringId, parentId: ids.get(animalCodeKey(input!.sireAnimalCode))!, relationshipType: "SIRE" as const });
+        if (input!.damAnimalCode) result.push({ farmId: farm.id, offspringId, parentId: ids.get(animalCodeKey(input!.damAnimalCode))!, relationshipType: "DAM" as const });
+        if (input!.sireAnimalCode) result.push({ farmId: farm.id, offspringId, parentId: ids.get(animalCodeKey(input!.sireAnimalCode))!, relationshipType: "SIRE" as const });
         return result;
       });
       for (let offset = 0; offset < relationships.length; offset += 500) {
@@ -217,7 +217,14 @@ export async function confirmAnimalImport(batchId: string, _previous: ConfirmImp
       const nonActive = animalRecords.filter((animal) => animal.status !== "ACTIVE");
       for (let offset = 0; offset < nonActive.length; offset += 500) {
         await transaction.animalStatusHistory.createMany({
-          data: nonActive.slice(offset, offset + 500).map((animal) => ({ animalId: animal.id, previousStatus: null, newStatus: animal.status, reason: "Initial status from bulk registration" })),
+          data: nonActive.slice(offset, offset + 500).map((animal) => ({
+            farmId: farm.id,
+            animalId: animal.id,
+            actorUserId: access.context.user.id,
+            previousStatus: null,
+            newStatus: animal.status,
+            reason: "Initial status from bulk registration",
+          })),
         });
       }
 

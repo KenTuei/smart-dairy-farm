@@ -12,24 +12,34 @@ export type FarmPermission =
   | "health.records.create"
   | "health.records.correct"
   | "health.records.delete"
+  | "health.reminders.manage"
+  | "health.reminders.legacy.initialize"
   | "memberships.manageOperators"
   | "farm.configure"
   | "farm.breeds.manage"
   | "animals.read"
   | "animals.register"
   | "animals.edit"
+  | "animals.lifecycle.manage"
   | "animals.import"
-  | "imports.read";
+  | "imports.read"
+  | "breeding.read"
+  | "breeding.records.create"
+  | "breeding.records.correct"
+  | "breeding.records.delete"
+  | "breeding.externalSires.manage";
 
 export const FARM_ROLE_PERMISSIONS: Record<FarmRole, readonly FarmPermission[]> = {
   OWNER: [
     "dashboard.read", "farm.records.read", "operational.records.create", "operational.records.edit", "operational.records.delete", "operational.records.correct",
-    "health.read", "health.records.create", "health.records.correct", "health.records.delete",
+    "health.read", "health.records.create", "health.records.correct", "health.records.delete", "health.reminders.manage", "health.reminders.legacy.initialize",
     "memberships.manageOperators", "farm.configure", "farm.breeds.manage", "animals.read", "animals.register",
-    "animals.edit", "animals.import", "imports.read",
+    "animals.edit", "animals.lifecycle.manage", "animals.import", "imports.read",
+    "breeding.read", "breeding.records.create", "breeding.records.correct", "breeding.records.delete", "breeding.externalSires.manage",
   ],
   OPERATOR: [
-    "dashboard.read", "farm.records.read", "operational.records.create", "animals.read", "health.read", "health.records.create",
+    "dashboard.read", "farm.records.read", "operational.records.create", "animals.read", "health.read", "health.records.create", "health.reminders.manage",
+    "breeding.read", "breeding.records.create",
   ],
 };
 

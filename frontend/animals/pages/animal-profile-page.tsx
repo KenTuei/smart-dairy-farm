@@ -10,10 +10,14 @@ import type {
   ParentRelationshipType,
 } from "@prisma/client";
 import { getAnimalProfileData } from "@/backend/animals/queries";
+import { getNairobiCalendarDate } from "@/backend/animals/lifecycle-validation";
+import { getNairobiDateTimeLocal } from "@/backend/animals/breeding-validation";
 import { removeAnimalPhoto, uploadAnimalPhoto } from "@/backend/animals/photo-actions";
 import { getAnimalMilkProductionHistory } from "@/backend/milk/queries";
 import { getAnimalHealthTimeline } from "@/backend/health/queries";
 import { AnimalProfilePhotoControls } from "@/frontend/animals/components/animal-profile-photo-controls";
+import { AnimalBreedingProfile } from "@/frontend/animals/components/animal-breeding-profile";
+import { AnimalLifecycleProfile } from "@/frontend/animals/components/animal-lifecycle-profile";
 
 const sexLabels: Record<AnimalSex, string> = {
   FEMALE: "Female",
@@ -172,7 +176,7 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
     return <FarmConfigurationMessage message="More than one active farm is configured. This system supports one active farm at a time." />;
   }
 
-  const { animal, farmName, breed, parents, offspring, canEdit } = profile;
+  const { animal, farmName, breed, parents, offspring, canEdit, canManageLifecycle, lifecycleEvents, hasImportedLifecycleStatus, breedingCycles, farmBulls, externalSires, canRecordHeat, canRecordService } = profile;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -289,7 +293,9 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
             <ul className="mt-4 space-y-3">
               {parents.map(({ relationship, animal: parent }) => (
                 <li key={relationship.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 last:border-0 last:pb-0">
-                  <Link href={`/animals/${parent.id}`} className="font-medium text-forest hover:underline">{parent.name || parent.animalCode}<span className="ml-1 text-xs text-muted">({parent.animalCode})</span></Link>
+                  {parent
+                    ? <Link href={`/animals/${parent.id}`} className="font-medium text-forest hover:underline">{parent.name || parent.animalCode}<span className="ml-1 text-xs text-muted">({parent.animalCode})</span></Link>
+                    : <span className="font-medium text-foreground">{relationship.externalSire?.name || "External sire"}{relationship.externalSire?.externalCode ? <span className="ml-1 text-xs text-muted">({relationship.externalSire.externalCode})</span> : null}</span>}
                   <span className="text-xs font-medium text-muted">{relationshipLabels[relationship.relationshipType]}</span>
                 </li>
               ))}
@@ -311,17 +317,47 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
           ) : <p className="mt-3 text-sm text-muted">No offspring recorded.</p>}
         </section>
 
+        <div className="lg:col-span-3">
+          <AnimalLifecycleProfile
+            animalId={animal.id}
+            animalCode={animal.animalCode}
+            currentStatus={statusLabels[animal.status]}
+            status={animal.status}
+            defaultDate={getNairobiCalendarDate()}
+            events={lifecycleEvents}
+            canManage={canManageLifecycle}
+            hasImportedStatus={hasImportedLifecycleStatus}
+          />
+        </div>
+
+        <div className="lg:col-span-3">
+          <AnimalBreedingProfile
+            animalId={animal.id}
+            animalCode={animal.animalCode}
+            sex={animal.sex}
+            animalStatus={animal.status}
+            defaultDateTime={getNairobiDateTimeLocal()}
+            cycles={breedingCycles}
+            farmBulls={farmBulls}
+            externalSires={externalSires}
+            canRecordHeat={canRecordHeat}
+            canRecordService={canRecordService}
+          />
+        </div>
+
         <section className={`${cardClass} lg:col-span-3`}>
           <h2 className={headingClass}>Status history</h2>
+          <p className="mt-1 text-sm text-muted">This separate log records each status transition, including transitions made by a lifecycle correction.</p>
           {animal.statusHistory.length ? (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
                 <thead className="bg-surface-muted text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Changed</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Previous status</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">New status</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Reason</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Recorded by</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -331,6 +367,7 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
                       <td className="px-3 py-3 text-muted">{entry.previousStatus ? statusLabels[entry.previousStatus] : "—"}</td>
                       <td className="px-3 py-3 font-medium text-foreground">{statusLabels[entry.newStatus]}</td>
                       <td className="max-w-sm whitespace-pre-wrap break-words px-3 py-3 text-muted">{entry.reason || "—"}</td>
+                      <td className="px-3 py-3 text-muted">{entry.actor?.fullName || "Unknown user"}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -26,6 +26,15 @@ enum AnimalStatus {
   CULLED
 }
 
+enum AnimalLifecycleEventType {
+  SALE
+  DEATH
+  TRANSFER_OUT
+  MISSING
+  CULLING
+  MISSING_RECOVERY
+}
+
 enum AnimalSource {
   BORN_ON_FARM
   PURCHASED
@@ -44,6 +53,55 @@ enum IdentifierType {
 enum ParentRelationshipType {
   DAM
   SIRE
+}
+
+enum BreedingCycleStatus {
+  OPEN
+  PREGNANT
+  CLOSED
+}
+
+enum ExternalSireType {
+  NATURAL_BULL
+  AI_SEMEN
+  BOTH
+}
+
+enum BreedingServiceMethod {
+  NATURAL_MATING
+  AI
+}
+
+enum BreedingSireIdentityState {
+  KNOWN
+  UNKNOWN
+}
+
+enum PregnancyCheckOutcome {
+  PREGNANT
+  NOT_PREGNANT
+  INCONCLUSIVE
+}
+
+enum PregnancyCheckMethod {
+  RECTAL_PALPATION
+  ULTRASOUND
+  OTHER
+}
+
+enum CalvingOutcome {
+  NORMAL
+  ASSISTED
+  DYSTOCIA
+  ABORTION
+  OTHER
+}
+
+enum CalfBirthOutcome {
+  LIVE
+  STILLBORN
+  DIED_AFTER_BIRTH
+  UNKNOWN
 }
 
 enum ImportFileType {
@@ -96,6 +154,26 @@ enum PreventiveCareType {
   OTHER
 }
 
+enum PreventiveCareRecurrenceUnit {
+  DAYS
+  WEEKS
+  MONTHS
+  YEARS
+}
+
+enum PreventiveCarePlanStatus {
+  ACTIVE
+  PAUSED
+  DEACTIVATED
+}
+
+enum PreventiveCareReminderStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  SUPERSEDED
+}
+
 enum HealthFollowUpOutcome {
   IMPROVING
   NO_CHANGE
@@ -128,7 +206,19 @@ model Farm {
   healthTreatments HealthTreatment[]
   treatmentAdministrations TreatmentAdministration[]
   preventiveCareRecords PreventiveCareRecord[]
+  preventiveCarePlans PreventiveCarePlan[]
+  preventiveCareReminders PreventiveCareReminder[]
   healthFollowUps HealthFollowUp[]
+  lifecycleEvents AnimalLifecycleEvent[]
+  animalStatusHistories AnimalStatusHistory[]
+  animalRelationships AnimalRelationship[]
+  externalSires ExternalSire[]
+  breedingCycles BreedingCycle[]
+  heatRecords HeatRecord[]
+  breedingServices BreedingService[]
+  pregnancyChecks PregnancyCheck[]
+  calvingRecords CalvingRecord[]
+  calfBirths CalfBirth[]
 
   @@map("farms")
 }
@@ -159,8 +249,28 @@ model User {
   deletedTreatmentAdministrations TreatmentAdministration[] @relation("TreatmentAdministrationDeleter")
   submittedPreventiveCareRecords PreventiveCareRecord[] @relation("PreventiveCareSubmitter")
   deletedPreventiveCareRecords PreventiveCareRecord[] @relation("PreventiveCareDeleter")
+  createdPreventiveCarePlans PreventiveCarePlan[] @relation("PreventiveCarePlanCreator")
+  deactivatedPreventiveCarePlans PreventiveCarePlan[] @relation("PreventiveCarePlanDeactivator")
+  createdPreventiveCareReminders PreventiveCareReminder[] @relation("PreventiveCareReminderCreator")
+  deletedPreventiveCareReminders PreventiveCareReminder[] @relation("PreventiveCareReminderDeleter")
   submittedHealthFollowUps HealthFollowUp[] @relation("HealthFollowUpSubmitter")
   deletedHealthFollowUps HealthFollowUp[] @relation("HealthFollowUpDeleter")
+  recordedAnimalLifecycleEvents AnimalLifecycleEvent[] @relation("AnimalLifecycleEventRecorder")
+  recordedAnimalStatusHistories AnimalStatusHistory[] @relation("AnimalStatusHistoryActor")
+  createdExternalSires ExternalSire[] @relation("ExternalSireCreator")
+  deactivatedExternalSires ExternalSire[] @relation("ExternalSireDeactivator")
+  createdBreedingCycles BreedingCycle[] @relation("BreedingCycleCreator")
+  deletedBreedingCycles BreedingCycle[] @relation("BreedingCycleDeleter")
+  recordedHeatRecords HeatRecord[] @relation("HeatRecordRecorder")
+  deletedHeatRecords HeatRecord[] @relation("HeatRecordDeleter")
+  recordedBreedingServices BreedingService[] @relation("BreedingServiceRecorder")
+  deletedBreedingServices BreedingService[] @relation("BreedingServiceDeleter")
+  recordedPregnancyChecks PregnancyCheck[] @relation("PregnancyCheckRecorder")
+  deletedPregnancyChecks PregnancyCheck[] @relation("PregnancyCheckDeleter")
+  recordedCalvingRecords CalvingRecord[] @relation("CalvingRecordRecorder")
+  deletedCalvingRecords CalvingRecord[] @relation("CalvingRecordDeleter")
+  recordedCalfBirths CalfBirth[] @relation("CalfBirthRecorder")
+  deletedCalfBirths CalfBirth[] @relation("CalfBirthDeleter")
 
   @@map("users")
 }
@@ -239,7 +349,18 @@ model Animal {
   healthTreatments    HealthTreatment[]
   treatmentAdministrations TreatmentAdministration[]
   preventiveCareRecords PreventiveCareRecord[]
+  preventiveCarePlans PreventiveCarePlan[]
+  preventiveCareReminders PreventiveCareReminder[]
   healthFollowUps     HealthFollowUp[]
+  lifecycleEvents     AnimalLifecycleEvent[]
+  breedingCycles      BreedingCycle[] @relation("BreedingCycleDam")
+  breedingServicesAsBull BreedingService[] @relation("BreedingServiceFarmBull")
+  registeredCalfBirths CalfBirth[] @relation("CalfBirthRegisteredAnimal")
+  heatRecords         HeatRecord[]
+  breedingServices    BreedingService[]
+  pregnancyChecks     PregnancyCheck[]
+  calvingRecords      CalvingRecord[]
+  calfBirths          CalfBirth[] @relation("CalfBirthDam")
 
   @@unique([farmId, animalCode])
   @@unique([farmId, id])
@@ -262,7 +383,7 @@ model AnimalIdentifier {
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
 
   farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+  animal Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
 
   // Active case-insensitive uniqueness is enforced by raw SQL migration because Prisma cannot represent a partial expression unique index.
   @@index([farmId, identifierType, value])
@@ -280,7 +401,7 @@ model AnimalPhoto {
   sortOrder Int      @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
-  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+  animal Animal @relation(fields: [animalId], references: [id], onDelete: Restrict)
 
   @@index([animalId, sortOrder])
   @@map("animal_photos")
@@ -288,31 +409,78 @@ model AnimalPhoto {
 
 model AnimalRelationship {
   id               String                 @id @default(uuid()) @db.Uuid
+  farmId           String                 @db.Uuid
   offspringId      String                 @db.Uuid
-  parentId         String                 @db.Uuid
+  parentId         String?                @db.Uuid
+  externalSireId   String?                @db.Uuid
   relationshipType ParentRelationshipType
   createdAt        DateTime               @default(now()) @db.Timestamptz(3)
 
-  offspring Animal @relation("AnimalOffspring", fields: [offspringId], references: [id], onDelete: Cascade)
-  parent    Animal @relation("AnimalParent", fields: [parentId], references: [id], onDelete: Restrict)
+  farm         Farm         @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  offspring    Animal       @relation("AnimalOffspring", fields: [farmId, offspringId], references: [farmId, id], onDelete: Restrict)
+  parent       Animal?      @relation("AnimalParent", fields: [farmId, parentId], references: [farmId, id], onDelete: Restrict)
+  externalSire ExternalSire? @relation("ExternalSireParentage", fields: [farmId, externalSireId], references: [farmId, id], onDelete: Restrict)
 
   @@unique([offspringId, relationshipType])
-  @@index([parentId])
+  @@index([farmId, parentId])
+  @@index([farmId, externalSireId])
   @@map("animal_relationships")
 }
 
 model AnimalStatusHistory {
   id             String        @id @default(uuid()) @db.Uuid
+  farmId         String        @db.Uuid
   animalId       String        @db.Uuid
+  actorUserId    String?       @db.Uuid
+  lifecycleEventId String?     @db.Uuid
   previousStatus AnimalStatus?
   newStatus      AnimalStatus
   reason         String?
   changedAt      DateTime      @default(now()) @db.Timestamptz(3)
 
-  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+  farm           Farm                   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal         Animal                 @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  actor          User?                  @relation("AnimalStatusHistoryActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  lifecycleEvent AnimalLifecycleEvent? @relation(fields: [farmId, animalId, lifecycleEventId], references: [farmId, animalId, id], onDelete: Restrict)
 
-  @@index([animalId, changedAt])
+  @@index([farmId, animalId, changedAt])
+  @@index([farmId, actorUserId, changedAt])
   @@map("animal_status_history")
+}
+
+model AnimalLifecycleEvent {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  farmId              String                    @db.Uuid
+  animalId            String                    @db.Uuid
+  eventType           AnimalLifecycleEventType
+  eventDate           DateTime                  @db.Date
+  salePrice           Decimal?                  @db.Decimal(12, 2)
+  saleCurrency        String?                   @default("KES") @db.VarChar(3)
+  buyerName           String?
+  saleDestination     String?
+  deathCause          String?
+  transferDestination String?
+  receivingParty      String?
+  reason              String?
+  circumstances       String?
+  notes               String?
+  recordedByUserId    String                    @db.Uuid
+  supersedesEventId   String?                   @db.Uuid
+  correctionReason    String?
+  createdAt           DateTime                  @default(now()) @db.Timestamptz(3)
+
+  farm           Farm                    @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal         Animal                  @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  recordedBy     User                    @relation("AnimalLifecycleEventRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  supersedes     AnimalLifecycleEvent?   @relation("AnimalLifecycleEventCorrections", fields: [farmId, animalId, supersedesEventId], references: [farmId, animalId, id], onDelete: Restrict)
+  corrections    AnimalLifecycleEvent[]  @relation("AnimalLifecycleEventCorrections")
+  statusChanges  AnimalStatusHistory[]
+
+  @@unique([farmId, animalId, id])
+  @@unique([farmId, animalId, supersedesEventId])
+  @@index([farmId, animalId, eventDate, id])
+  @@index([farmId, eventType, eventDate])
+  @@map("animal_lifecycle_events")
 }
 
 model ImportBatch {
@@ -354,7 +522,7 @@ model ImportRow {
   createdAt        DateTime        @default(now()) @db.Timestamptz(3)
 
   batch  ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  animal Animal?     @relation(fields: [animalId], references: [id], onDelete: SetNull)
+  animal Animal?     @relation(fields: [animalId], references: [id], onDelete: Restrict)
 
   @@unique([batchId, rowNumber])
   @@index([batchId, status])
@@ -534,15 +702,309 @@ model PreventiveCareRecord {
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
   deletedAt         DateTime?         @db.Timestamptz(3)
   deletedByUserId   String?           @db.Uuid
+  reminder          PreventiveCareReminder? @relation("PreventiveCareReminderCompletion")
+  reminderPlans     PreventiveCarePlan[] @relation("PreventiveCarePlanSourceRecord")
 
   farm        Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
   animal      Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
   submittedBy User   @relation("PreventiveCareSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
   deletedBy   User?  @relation("PreventiveCareDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
 
+  @@unique([farmId, animalId, id])
   @@index([farmId, animalId, administeredAt])
   @@index([farmId, careType, nextDueAt])
   @@map("preventive_care_records")
+}
+
+model PreventiveCarePlan {
+  id                String                        @id @default(uuid()) @db.Uuid
+  farmId            String                        @db.Uuid
+  animalId          String                        @db.Uuid
+  careType          PreventiveCareType
+  description       String
+  productName       String?
+  productReference  String?
+  sourcePreventiveCareRecordId String?   @unique @db.Uuid
+  status            PreventiveCarePlanStatus      @default(ACTIVE)
+  recurrenceInterval Int?
+  recurrenceUnit    PreventiveCareRecurrenceUnit?
+  createdByUserId   String                        @db.Uuid
+  deactivatedByUserId String?                      @db.Uuid
+  deactivatedAt     DateTime?                     @db.Timestamptz(3)
+  createdAt         DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                      @updatedAt @db.Timestamptz(3)
+
+  farm        Farm   @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  createdBy   User   @relation("PreventiveCarePlanCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  deactivatedBy User? @relation("PreventiveCarePlanDeactivator", fields: [deactivatedByUserId], references: [id], onDelete: Restrict)
+  sourceRecord  PreventiveCareRecord? @relation("PreventiveCarePlanSourceRecord", fields: [farmId, animalId, sourcePreventiveCareRecordId], references: [farmId, animalId, id], onDelete: Restrict)
+  reminders   PreventiveCareReminder[]
+
+  @@unique([farmId, animalId, id])
+  @@unique([farmId, animalId, sourcePreventiveCareRecordId])
+  @@index([farmId, animalId, status, careType])
+  @@map("preventive_care_plans")
+}
+
+/// The active scheduled-per-plan uniqueness rule is maintained by a PostgreSQL partial index in the migration; Prisma 6 cannot express this predicate.
+model PreventiveCareReminder {
+  id                         String                        @id @default(uuid()) @db.Uuid
+  farmId                     String                        @db.Uuid
+  animalId                   String                        @db.Uuid
+  planId                     String                        @db.Uuid
+  dueDate                    DateTime                      @db.Date
+  status                     PreventiveCareReminderStatus  @default(SCHEDULED)
+  completedAt                DateTime?                     @db.Timestamptz(3)
+  preventiveCareRecordId     String?                       @unique @db.Uuid
+  supersedesReminderId       String?                       @db.Uuid
+  createdByUserId            String                        @db.Uuid
+  deletedAt                  DateTime?                     @db.Timestamptz(3)
+  deletedByUserId            String?                       @db.Uuid
+  createdAt                  DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                      @updatedAt @db.Timestamptz(3)
+
+  farm               Farm                 @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal             Animal               @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  plan               PreventiveCarePlan    @relation(fields: [farmId, animalId, planId], references: [farmId, animalId, id], onDelete: Restrict)
+  completedRecord    PreventiveCareRecord? @relation("PreventiveCareReminderCompletion", fields: [farmId, animalId, preventiveCareRecordId], references: [farmId, animalId, id], onDelete: Restrict)
+  supersedes         PreventiveCareReminder? @relation("PreventiveCareReminderSupersession", fields: [farmId, animalId, planId, supersedesReminderId], references: [farmId, animalId, planId, id], onDelete: Restrict)
+  supersededBy       PreventiveCareReminder[] @relation("PreventiveCareReminderSupersession")
+  createdBy          User                 @relation("PreventiveCareReminderCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  deletedBy          User?                @relation("PreventiveCareReminderDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([farmId, animalId, id])
+  @@unique([farmId, animalId, planId, id])
+  @@unique([farmId, animalId, preventiveCareRecordId])
+  @@unique([farmId, animalId, supersedesReminderId])
+  @@index([farmId, status, dueDate, id])
+  @@index([farmId, animalId, dueDate, id])
+  @@map("preventive_care_reminders")
+}
+
+model ExternalSire {
+  id                 String           @id @default(uuid()) @db.Uuid
+  farmId             String           @db.Uuid
+  name               String
+  sireType           ExternalSireType
+  externalCode       String?
+  breedName          String?
+  notes              String?
+  isActive           Boolean          @default(true)
+  createdByUserId    String           @db.Uuid
+  deactivatedByUserId String?         @db.Uuid
+  deactivatedAt      DateTime?        @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+
+  farm                Farm               @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  createdBy           User               @relation("ExternalSireCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  deactivatedBy       User?              @relation("ExternalSireDeactivator", fields: [deactivatedByUserId], references: [id], onDelete: Restrict)
+  breedingServices    BreedingService[]
+  parentageRecords    AnimalRelationship[] @relation("ExternalSireParentage")
+
+  @@unique([farmId, id])
+  @@index([farmId, isActive, sireType])
+  @@index([farmId, externalCode])
+  @@map("external_sires")
+}
+
+model BreedingCycle {
+  id              String               @id @default(uuid()) @db.Uuid
+  farmId          String               @db.Uuid
+  animalId        String               @db.Uuid
+  startedOn       DateTime             @db.Date
+  status          BreedingCycleStatus  @default(OPEN)
+  closedAt        DateTime?            @db.Timestamptz(3)
+  closureReason   String?
+  notes           String?
+  createdByUserId String               @db.Uuid
+  deletedAt       DateTime?            @db.Timestamptz(3)
+  deletedByUserId String?              @db.Uuid
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @db.Timestamptz(3)
+
+  farm              Farm             @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal            Animal           @relation("BreedingCycleDam", fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  createdBy         User             @relation("BreedingCycleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  deletedBy         User?            @relation("BreedingCycleDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+  heatRecords       HeatRecord[]
+  services          BreedingService[]
+  pregnancyChecks   PregnancyCheck[]
+  calvingRecord     CalvingRecord?
+
+  @@unique([farmId, animalId, id])
+  @@index([farmId, animalId, status, startedOn])
+  @@map("breeding_cycles")
+}
+
+model HeatRecord {
+  id              String    @id @default(uuid()) @db.Uuid
+  farmId          String    @db.Uuid
+  animalId        String    @db.Uuid
+  breedingCycleId String    @db.Uuid
+  observedAt      DateTime  @db.Timestamptz(3)
+  observations    String
+  notes           String?
+  recordedByUserId String   @db.Uuid
+  deletedAt       DateTime? @db.Timestamptz(3)
+  deletedByUserId String?   @db.Uuid
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  farm        Farm         @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal       @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  cycle       BreedingCycle @relation(fields: [farmId, animalId, breedingCycleId], references: [farmId, animalId, id], onDelete: Restrict)
+  recordedBy  User         @relation("HeatRecordRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?        @relation("HeatRecordDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([farmId, animalId, id])
+  @@index([farmId, animalId, observedAt, id])
+  @@index([farmId, breedingCycleId, observedAt, id])
+  @@map("heat_records")
+}
+
+model BreedingService {
+  id                 String                @id @default(uuid()) @db.Uuid
+  farmId             String                @db.Uuid
+  animalId           String                @db.Uuid
+  breedingCycleId    String                @db.Uuid
+  serviceAt          DateTime              @db.Timestamptz(3)
+  method             BreedingServiceMethod
+  /// Explicitly distinguishes a genuinely unknown sire from a missing source on a known sire.
+  /// Future write actions must transactionally validate method, sire type, and registered-bull sex.
+  sireIdentityState  BreedingSireIdentityState
+  farmBullAnimalId   String?               @db.Uuid
+  externalSireId     String?               @db.Uuid
+  semenBatch         String?
+  providerName       String?
+  technicianName     String?
+  notes              String?
+  recordedByUserId   String                @db.Uuid
+  deletedAt          DateTime?             @db.Timestamptz(3)
+  deletedByUserId    String?               @db.Uuid
+  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(3)
+
+  farm        Farm          @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal        @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  cycle       BreedingCycle @relation(fields: [farmId, animalId, breedingCycleId], references: [farmId, animalId, id], onDelete: Restrict)
+  farmBull    Animal?       @relation("BreedingServiceFarmBull", fields: [farmId, farmBullAnimalId], references: [farmId, id], onDelete: Restrict)
+  externalSire ExternalSire? @relation(fields: [farmId, externalSireId], references: [farmId, id], onDelete: Restrict)
+  recordedBy  User          @relation("BreedingServiceRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?         @relation("BreedingServiceDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+  calfBirths  CalfBirth[]
+  pregnancyEstimates PregnancyCheck[]
+
+  @@unique([farmId, animalId, breedingCycleId, id])
+  @@index([farmId, animalId, serviceAt, id])
+  @@index([farmId, breedingCycleId, serviceAt, id])
+  @@index([farmId, farmBullAnimalId, serviceAt])
+  @@index([farmId, externalSireId, serviceAt])
+  @@map("breeding_services")
+}
+
+model PregnancyCheck {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  farmId                String                 @db.Uuid
+  animalId              String                 @db.Uuid
+  breedingCycleId       String                 @db.Uuid
+  checkedAt             DateTime               @db.Timestamptz(3)
+  outcome               PregnancyCheckOutcome
+  method                PregnancyCheckMethod?
+  /// Application-level estimate (initially service date + 283 days); never the actual calving date.
+  estimatedCalvingDate  DateTime?              @db.Date
+  /// Non-null only when estimatedCalvingDate was calculated from this explicitly selected service (283 days after serviceAt).
+  /// Null with an estimate means it was entered manually; null without an estimate means no estimate is recorded.
+  estimatedFromServiceId String?                @db.Uuid
+  examinerName          String?
+  notes                 String?
+  recordedByUserId      String                 @db.Uuid
+  deletedAt             DateTime?              @db.Timestamptz(3)
+  deletedByUserId       String?                @db.Uuid
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime               @updatedAt @db.Timestamptz(3)
+
+  farm        Farm          @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal      Animal        @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  cycle       BreedingCycle @relation(fields: [farmId, animalId, breedingCycleId], references: [farmId, animalId, id], onDelete: Restrict)
+  estimatedFromService BreedingService? @relation(fields: [farmId, animalId, breedingCycleId, estimatedFromServiceId], references: [farmId, animalId, breedingCycleId, id], onDelete: Restrict)
+  recordedBy  User          @relation("PregnancyCheckRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?         @relation("PregnancyCheckDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+  calvings    CalvingRecord[]
+
+  @@unique([farmId, animalId, breedingCycleId, id])
+  @@index([farmId, animalId, checkedAt, id])
+  @@index([farmId, breedingCycleId, checkedAt, id])
+  @@index([farmId, animalId, breedingCycleId, estimatedFromServiceId])
+  @@index([farmId, outcome, estimatedCalvingDate])
+  @@map("pregnancy_checks")
+}
+
+model CalvingRecord {
+  id                    String         @id @default(uuid()) @db.Uuid
+  farmId                String         @db.Uuid
+  animalId              String         @db.Uuid
+  breedingCycleId       String         @db.Uuid
+  pregnancyCheckId      String?        @db.Uuid
+  calvedAt              DateTime       @db.Timestamptz(3)
+  outcome               CalvingOutcome
+  notes                 String?
+  recordedByUserId      String         @db.Uuid
+  deletedAt             DateTime?      @db.Timestamptz(3)
+  deletedByUserId       String?        @db.Uuid
+  createdAt             DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime       @updatedAt @db.Timestamptz(3)
+
+  farm           Farm             @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  animal         Animal           @relation(fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  cycle          BreedingCycle    @relation(fields: [farmId, animalId, breedingCycleId], references: [farmId, animalId, id], onDelete: Restrict)
+  /// Future write workflows must verify PREGNANT transactionally; this is intentionally not a trigger because check corrections must not mutate historical calvings.
+  pregnancyCheck PregnancyCheck?  @relation(fields: [farmId, animalId, breedingCycleId, pregnancyCheckId], references: [farmId, animalId, breedingCycleId, id], onDelete: Restrict)
+  recordedBy     User             @relation("CalvingRecordRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy      User?            @relation("CalvingRecordDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+  calves         CalfBirth[]
+
+  @@unique([farmId, animalId, id])
+  @@unique([farmId, animalId, breedingCycleId, id])
+  @@unique([farmId, animalId, breedingCycleId])
+  @@index([farmId, animalId, calvedAt, id])
+  @@index([farmId, breedingCycleId, calvedAt])
+  @@map("calving_records")
+}
+
+model CalfBirth {
+  id                  String           @id @default(uuid()) @db.Uuid
+  farmId              String           @db.Uuid
+  animalId            String           @db.Uuid
+  breedingCycleId     String           @db.Uuid
+  calvingRecordId     String           @db.Uuid
+  /// Null means the sire for this individual calf is genuinely unknown; never infer it from another cycle service.
+  sireServiceId       String?          @db.Uuid
+  birthOrder          Int
+  sex                 AnimalSex?
+  outcome             CalfBirthOutcome @default(UNKNOWN)
+  registeredAnimalId  String?          @unique @db.Uuid
+  notes               String?
+  recordedByUserId    String           @db.Uuid
+  deletedAt           DateTime?        @db.Timestamptz(3)
+  deletedByUserId     String?          @db.Uuid
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
+
+  farm               Farm          @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  dam                Animal        @relation("CalfBirthDam", fields: [farmId, animalId], references: [farmId, id], onDelete: Restrict)
+  calvingRecord      CalvingRecord @relation(fields: [farmId, animalId, breedingCycleId, calvingRecordId], references: [farmId, animalId, breedingCycleId, id], onDelete: Restrict)
+  sireService        BreedingService? @relation(fields: [farmId, animalId, breedingCycleId, sireServiceId], references: [farmId, animalId, breedingCycleId, id], onDelete: Restrict)
+  registeredAnimal   Animal?       @relation("CalfBirthRegisteredAnimal", fields: [farmId, registeredAnimalId], references: [farmId, id], onDelete: Restrict)
+  recordedBy         User          @relation("CalfBirthRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy          User?         @relation("CalfBirthDeleter", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([farmId, animalId, id])
+  @@unique([farmId, calvingRecordId, birthOrder])
+  @@unique([farmId, registeredAnimalId])
+  @@index([farmId, animalId, breedingCycleId, sireServiceId])
+  @@map("calf_births")
 }
 
 model HealthFollowUp {

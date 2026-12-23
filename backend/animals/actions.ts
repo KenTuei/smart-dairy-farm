@@ -23,6 +23,10 @@ export async function registerAnimal(
     return { success: false, message: authorizationFailureMessage(access.reason), resetKey: previousState.resetKey };
   }
 
+  if (formData.get("status") !== null) {
+    return { success: false, message: "Animal status can only be changed through the lifecycle workflow.", resetKey: previousState.resetKey };
+  }
+
   const parsed = animalRegistrationSchema.safeParse({
     animalCode: textField(formData, "animalCode") ?? "",
     name: textField(formData, "name"),
@@ -86,7 +90,7 @@ export async function registerAnimal(
           color: input.color || null,
           notes: input.notes || null,
           identifiers: input.identifierValue && input.identifierType
-            ? { create: { farmId: farm.id, identifierType: input.identifierType, value: input.identifierValue, isPrimary: true } }
+            ? { create: { identifierType: input.identifierType, value: input.identifierValue, isPrimary: true } }
             : undefined,
         },
         select: { id: true },
@@ -141,6 +145,10 @@ export async function updateAnimal(
   const access = await authorizeFarmPermission("animals.edit");
   if (!access.authorized) {
     return { success: false, message: authorizationFailureMessage(access.reason), resetKey: previousState.resetKey };
+  }
+
+  if (formData.get("status") !== null) {
+    return { success: false, message: "Animal status can only be changed through the lifecycle workflow.", resetKey: previousState.resetKey };
   }
 
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(animalId)) {

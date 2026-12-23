@@ -181,6 +181,7 @@ export async function runDashboardTests() {
   assert.ok(ownerHrefs.includes("/operators"), "OWNER dashboard links to existing operator management");
   assert.ok(ownerHrefs.includes("/milk"), "OWNER dashboard links to existing milk production");
   assert.ok(ownerHrefs.includes("/health"), "OWNER dashboard links to the existing health landing page");
+  assert.ok(ownerHrefs.includes("/animals"), "OWNER dashboard links to animal profiles for the first breeding workflow");
 
   state.role = "OPERATOR";
   clearCalls();

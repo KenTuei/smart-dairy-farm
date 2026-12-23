@@ -29,7 +29,7 @@ const statusLabels: Record<AnimalStatus, string> = {
 
 const otherModuleStatuses: { title: string; description: string; icon: typeof Milk; href?: string }[] = [
   { title: "Milk production", description: "Daily morning and evening yield records.", icon: Milk, href: "/milk" },
-  { title: "Breeding", description: "Heat, insemination, pregnancy and calving records.", icon: Dna },
+  { title: "Breeding", description: "Track heat observations, natural mating and AI services from female animal profiles.", icon: Dna, href: "/animals" },
   { title: "Health", description: "Illness, treatment and veterinary visit records.", icon: HeartPulse, href: "/health" },
   { title: "Feeding", description: "Ration and feeding activity records.", icon: Wheat },
 ];

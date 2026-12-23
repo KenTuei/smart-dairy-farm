@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Activity, CalendarClock, ClipboardCheck, HeartPulse, Syringe, Stethoscope } from "lucide-react";
 import type { HealthOverviewData } from "@/backend/health/queries";
 import { HealthRecordForms } from "@/frontend/health/health-record-forms";
+import { PreventiveCarePlanForm, PreventiveCareReminderLists } from "@/frontend/health/preventive-care-reminders";
 
 type HealthFormData = {
   animals: { id: string; animalCode: string; name: string | null; status: string }[];
@@ -32,8 +33,9 @@ export function HealthOverview({ overview, formData }: { overview: HealthOvervie
       <Metric label="Veterinary visits" value={overview.counts.veterinaryVisits} icon={Stethoscope} />
       <Metric label="Treatments" value={overview.counts.treatments} icon={ClipboardCheck} />
       <Metric label="Preventive care" value={overview.counts.preventiveCare} icon={Syringe} />
-      <Metric label="Overdue preventive care" value={overview.counts.overduePreventiveCare} icon={CalendarClock} />
+      <Metric label="Overdue reminders" value={overview.counts.overduePreventiveCare} icon={CalendarClock} />
     </section>
+    <div className="mt-2 grid gap-3 sm:grid-cols-2"><Metric label="Due today" value={overview.counts.dueTodayPreventiveCare} icon={CalendarClock} /><Metric label="Upcoming reminders" value={overview.counts.upcomingPreventiveCare} icon={CalendarClock} /></div>
     <div className="mt-2 grid gap-3 sm:grid-cols-2"><Metric label="Treatment administrations" value={overview.counts.administrations} icon={ClipboardCheck} /><Metric label="Incomplete follow-ups · includes overdue" value={overview.counts.pendingFollowUps} icon={CalendarClock} /></div>
 
     <section className="mt-7 rounded-2xl border border-border bg-white p-4 shadow-sm sm:p-5" aria-labelledby="health-animal-selector-title">
@@ -45,6 +47,9 @@ export function HealthOverview({ overview, formData }: { overview: HealthOvervie
       </form>
       {formData.selectedAnimal && <div className="mt-3 flex flex-wrap gap-2"><Link href={`/animals/${formData.selectedAnimal.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-xs font-semibold text-forest hover:bg-background">Animal profile</Link><Link href={`/animals/${formData.selectedAnimal.id}/health`} className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-xs font-semibold text-forest hover:bg-background">Full health timeline</Link></div>}
     </section>
+
+    <section className="mt-7 rounded-2xl border border-border bg-white p-4 shadow-sm sm:p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-sage">Preventive care</p><h2 className="mt-1 text-lg font-semibold text-forest-dark">Upcoming and overdue reminders</h2><p className="mt-1 text-sm text-muted">A reminder is a planned task. It is completed only when actual care is explicitly recorded against it.</p></div><PreventiveCareReminderLists reminders={overview.reminders} /></section>
+    <section className="mt-4"><PreventiveCarePlanForm animal={formData.selectedAnimal} /></section>
 
     <div className="mt-7 grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
       <section aria-labelledby="recent-health-activity" className="rounded-2xl border border-border bg-white p-4 shadow-sm sm:p-5">

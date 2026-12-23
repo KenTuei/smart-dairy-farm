@@ -74,6 +74,9 @@ const prisma = {
   },
   breed: { findMany: async (args: any) => { state.calls.push(["breed.findMany", args]); return []; } },
   animalRelationship: { findMany: async () => [] },
+  animalLifecycleEvent: { findMany: async (args: any) => { state.calls.push(["animalLifecycleEvent.findMany", args]); return []; } },
+  breedingCycle: { findMany: async (args: any) => { state.calls.push(["breedingCycle.findMany", args]); return []; } },
+  externalSire: { findMany: async (args: any) => { state.calls.push(["externalSire.findMany", args]); return []; } },
   importBatch: {
     findMany: async (args: any) => { state.calls.push(["history", args]); return []; },
     findFirst: async (args: any) => { state.calls.push(["batch", args]); return args.where?.farmId === farmId && args.where?.id === batchId ? { id: batchId, farmId, rows: [] } : null; },
@@ -140,9 +143,16 @@ export async function runProtectedEntrypointTests() {
   const xlsxRoute = loadEntryPoint("app/animals/templates/xlsx/route.ts");
   const previous = { success: false, message: "", resetKey: 0 };
   const expectedPermissions: Record<string, string[]> = {
-    OWNER: ["animals.read", "animals.register", "animals.edit", "animals.import", "imports.read"],
+    OWNER: ["animals.read", "animals.register", "animals.edit", "animals.lifecycle.manage", "animals.import", "imports.read"],
     OPERATOR: ["animals.read"],
   };
+  const breedingPermissions = [
+    "breeding.read",
+    "breeding.records.create",
+    "breeding.records.correct",
+    "breeding.records.delete",
+    "breeding.externalSires.manage",
+  ] as const;
 
   for (const role of Object.keys(expectedPermissions)) {
     state.role = role;
@@ -151,6 +161,10 @@ export async function runProtectedEntrypointTests() {
     state.session = true;
     state.calls = [];
     const allowed = expectedPermissions[role];
+    for (const permission of breedingPermissions) {
+      const expected = permission === "breeding.read" || permission === "breeding.records.create" || role === "OWNER";
+      assert.equal((await authorization.authorizeFarmPermission(permission)).authorized, expected, `${role} real authorization entrypoint enforces ${permission}`);
+    }
     const deletePermission = await authorization.authorizeFarmPermission("operational.records.delete");
     assert.equal(deletePermission.authorized, role === "OWNER", `${role} server-side deletion permission enforced`);
     assert.equal((await authorization.authorizeFarmPermission("operational.records.create")).authorized, true, `${role} can create permitted farm records`);
@@ -161,6 +175,7 @@ export async function runProtectedEntrypointTests() {
     assert.equal((await authorization.authorizeFarmPermission("imports.read")).authorized, role === "OWNER", `${role} import-history permission enforced server-side`);
     assert.equal((await authorization.authorizeFarmPermission("farm.configure")).authorized, role === "OWNER", `${role} farm configuration permission enforced`);
     assert.equal((await authorization.authorizeFarmPermission("farm.breeds.manage")).authorized, role === "OWNER", `${role} breed management permission enforced`);
+    assert.equal((await authorization.authorizeFarmPermission("animals.lifecycle.manage")).authorized, role === "OWNER", `${role} lifecycle management permission enforced`);
     const registration = await actions.registerAnimal(previous, new MockFormData());
     assert.equal(registration.success, allowed.includes("animals.register"), `${role} registration permission enforced: ${registration.message}`);
     if (registration.success) {
@@ -216,6 +231,11 @@ export async function runProtectedEntrypointTests() {
   assert.equal((await actions.registerAnimal(previous, new MockFormData())).success, false, "a forged browser owner role cannot register a cow as an operator");
   assert.equal((await authorization.authorizeFarmPermission("operational.records.delete")).authorized, false, "a forged browser owner role cannot grant an operator delete permission");
   assert.equal((await authorization.authorizeFarmPermission("memberships.manageOperators")).authorized, false, "a forged browser owner role cannot grant operator-account management");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.read")).authorized, true, "a forged browser owner role does not revoke the operator's database-derived breeding read permission");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.records.create")).authorized, true, "a forged browser owner role does not alter the operator's database-derived breeding create permission");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.records.correct")).authorized, false, "a forged browser owner role cannot grant an operator breeding correction permission");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.records.delete")).authorized, false, "a forged browser owner role cannot grant an operator breeding deletion permission");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.externalSires.manage")).authorized, false, "a forged browser owner role cannot grant an operator external-sire management permission");
 
   state.role = "OWNER";
   state.calls = [];
@@ -242,12 +262,17 @@ export async function runProtectedEntrypointTests() {
   assert.notEqual((await bulkQueries.getImportBatch(batchId)).status, "ready", "anonymous import detail is denied");
   assert.equal((await csvRoute.GET()).status, 401, "anonymous CSV template download is denied");
   assert.equal((await xlsxRoute.GET()).status, 401, "anonymous Excel template download is denied");
+  for (const permission of breedingPermissions) {
+    assert.equal((await authorization.authorizeFarmPermission(permission)).authorized, false, `anonymous access to ${permission} is denied`);
+  }
   state.session = true;
   state.userActive = false;
   assert.equal((await queries.getAnimalsPageData(Promise.resolve({}))).status, "forbidden", "inactive user is denied");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.read")).authorized, false, "inactive user cannot use breeding authorization entrypoints");
   state.userActive = true;
   state.membershipActive = false;
   assert.equal((await actions.registerAnimal(previous, new MockFormData())).success, false, "inactive membership is denied");
+  assert.equal((await authorization.authorizeFarmPermission("breeding.records.create")).authorized, false, "inactive membership cannot use breeding creation authorization entrypoints");
 
   state.membershipActive = true;
   state.role = "OWNER";

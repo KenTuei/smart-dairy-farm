@@ -31,18 +31,18 @@ const otherModuleStatuses: { title: string; description: string; icon: typeof Mi
   { title: "Milk production", description: "Daily morning and evening yield records.", icon: Milk, href: "/milk" },
   { title: "Breeding", description: "Track heat observations, natural mating and AI services from female animal profiles.", icon: Dna, href: "/animals" },
   { title: "Health", description: "Illness, treatment and veterinary visit records.", icon: HeartPulse, href: "/health" },
-  { title: "Feeding", description: "Ration and feeding activity records.", icon: Wheat },
+  { title: "Feeding", description: "Record feed, quantity and time for each animal.", icon: Wheat, href: "/feeding" },
 ];
 
 const operatorWorkflows: { title: string; description: string; icon: typeof Milk; href?: string }[] = [
   { title: "Morning milk", description: "Enter the morning milking record.", icon: Milk, href: "/milk" },
   { title: "Evening milk", description: "Enter the evening milking record.", icon: Activity, href: "/milk" },
   { title: "Illness and treatments", description: "Record illness, treatment or a veterinary visit.", icon: Stethoscope, href: "/health" },
-  { title: "Feeding", description: "Record daily feeding activities.", icon: Wheat },
-  { title: "Heat detection", description: "Record observed heat signs.", icon: CalendarDays },
-  { title: "Insemination", description: "Record insemination events.", icon: Syringe },
-  { title: "Pregnancy checks", description: "Record pregnancy examination outcomes.", icon: HeartPulse },
-  { title: "Calving", description: "Record calving events and outcomes.", icon: Baby },
+  { title: "Feeding", description: "Record daily feeding activities.", icon: Wheat, href: "/feeding" },
+  { title: "Heat detection", description: "Record observed heat signs.", icon: CalendarDays, href: "/animals" },
+  { title: "Insemination", description: "Record insemination events.", icon: Syringe, href: "/animals" },
+  { title: "Pregnancy checks", description: "Record pregnancy examination outcomes.", icon: HeartPulse, href: "/animals" },
+  { title: "Calving", description: "Record calving events and outcomes.", icon: Baby, href: "/animals" },
 ];
 
 function MetricCard({ label, value, detail }: { label: string; value: number; detail: string }) {

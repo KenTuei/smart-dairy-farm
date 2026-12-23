@@ -25,6 +25,7 @@ const state: {
   role: "OWNER" | "OPERATOR";
   animal: { id: string; farmId: string; status: Status } | null;
   profileAnimal: any;
+  profileCycles: any[];
   events: TestEvent[];
   histories: any[];
   reminders: any[];
@@ -35,7 +36,7 @@ const state: {
   failAudit: boolean;
   nextId: number;
   txTail: Promise<void>;
-} = { role: "OWNER", animal: null, profileAnimal: null, events: [], histories: [], reminders: [], plans: [], audits: [], calls: [], revalidatedPaths: [], failAudit: false, nextId: 0, txTail: Promise.resolve() };
+} = { role: "OWNER", animal: null, profileAnimal: null, profileCycles: [], events: [], histories: [], reminders: [], plans: [], audits: [], calls: [], revalidatedPaths: [], failAudit: false, nextId: 0, txTail: Promise.resolve() };
 
 const snapshot = () => ({ animal: state.animal ? structuredClone(state.animal) : null, events: structuredClone(state.events), histories: structuredClone(state.histories), reminders: structuredClone(state.reminders), plans: structuredClone(state.plans), audits: structuredClone(state.audits), nextId: state.nextId });
 const restore = (value: ReturnType<typeof snapshot>) => {
@@ -149,6 +150,7 @@ function reset(status: Status = "ACTIVE", farm = farmId, id = animalId) {
   state.role = "OWNER";
   state.animal = { id, farmId: farm, status };
   state.profileAnimal = null;
+  state.profileCycles = [];
   state.events = [];
   state.histories = [];
   state.reminders = [];
@@ -220,7 +222,7 @@ export async function runLifecycleTests() {
     },
     animalRelationship: { findMany: async ({ where }: any) => { state.calls.push(["animalRelationship.findMany", where]); return []; } },
     breed: { findFirst: async () => null },
-    breedingCycle: { findMany: async ({ where }: any) => { state.calls.push(["breedingCycle.findMany", where]); return []; } },
+    breedingCycle: { findMany: async ({ where }: any) => { state.calls.push(["breedingCycle.findMany", where]); return state.profileCycles; } },
     externalSire: { findMany: async ({ where }: any) => { state.calls.push(["externalSire.findMany", where]); return []; } },
   };
   const queries = load("backend/animals/queries.ts", {
@@ -419,18 +421,48 @@ export async function runLifecycleTests() {
   assert.ok(state.calls.some((call) => call[0] === "animalLifecycleEvent.findMany" && call[1].farmId === farmId && call[1].animalId === animalId), "profile lifecycle events are farm and animal scoped");
   assert.ok(state.calls.some((call) => call[0] === "breedingCycle.findMany" && call[1].farmId === farmId && call[1].animalId === animalId), "profile breeding cycles are farm and animal scoped");
 
+  const externalSireCatalogue = await queries.getExternalSireManagementData();
+  assert.equal(externalSireCatalogue.status, "ready", "OWNER can read the external sire catalogue");
+  if (externalSireCatalogue.status === "ready") assert.deepEqual(externalSireCatalogue.externalSires, []);
+  assert.ok(state.calls.some((call) => call[0] === "externalSire.findMany" && call[1].farmId === farmId), "external sire catalogue is farm-scoped");
+
   state.profileAnimal.status = "ACTIVE";
   const activeOwnerProfile = await queries.getAnimalProfileData(animalId);
   assert.equal(activeOwnerProfile.status, "ready");
   if (activeOwnerProfile.status === "ready") assert.equal(activeOwnerProfile.canRecordHeat, true, "OWNER can record heat for an active female animal");
 
+  state.profileCycles = [{
+    id: "cycle-1",
+    status: "OPEN",
+    services: [{ id: "service-1" }],
+    pregnancyChecks: [{ id: "check-1", outcome: "PREGNANT" }],
+    calvingRecord: null,
+  }];
+  const ownerPregnancyProfile = await queries.getAnimalProfileData(animalId);
+  assert.equal(ownerPregnancyProfile.status, "ready");
+  if (ownerPregnancyProfile.status === "ready") {
+    assert.equal(ownerPregnancyProfile.canRecordPregnancyCheck, true);
+    assert.equal(ownerPregnancyProfile.breedingCycles[0].pregnancyChecks[0].outcome, "PREGNANT");
+  }
+  state.profileCycles[0].status = "PREGNANT";
+  const ownerCalvingProfile = await queries.getAnimalProfileData(animalId);
+  assert.equal(ownerCalvingProfile.status, "ready");
+  if (ownerCalvingProfile.status === "ready") assert.equal(ownerCalvingProfile.canRecordCalving, true, "OWNER can record calving for a confirmed current pregnancy");
+
   state.role = "OPERATOR";
   const operatorProfile = await queries.getAnimalProfileData(animalId);
   assert.equal(operatorProfile.status, "ready");
+  assert.equal((await queries.getExternalSireManagementData()).status, "forbidden", "OPERATOR cannot access external sire management");
   if (operatorProfile.status === "ready") {
     assert.equal(operatorProfile.canManageLifecycle, false, "OPERATOR receives lifecycle history without management controls");
-    assert.equal(operatorProfile.canRecordHeat, true, "OPERATOR receives heat recording controls from server-side breeding permission");
+    assert.equal(operatorProfile.canRecordHeat, false, "heat recording is unavailable while the cycle is pregnant");
+    assert.equal(operatorProfile.canRecordPregnancyCheck, true, "OPERATOR receives pregnancy-check controls from server-side breeding permission");
+    assert.equal(operatorProfile.canRecordCalving, true, "OPERATOR receives calving controls from server-side breeding permission");
   }
+  state.profileCycles[0].calvingRecord = { id: "calving-1" };
+  const calvedProfile = await queries.getAnimalProfileData(animalId);
+  assert.equal(calvedProfile.status, "ready");
+  if (calvedProfile.status === "ready") assert.equal(calvedProfile.canRecordPregnancyCheck, false, "cycles with a calving record cannot receive new pregnancy checks");
 
   reset("SOLD");
   state.profileAnimal = {

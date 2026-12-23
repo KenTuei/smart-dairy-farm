@@ -176,7 +176,7 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
     return <FarmConfigurationMessage message="More than one active farm is configured. This system supports one active farm at a time." />;
   }
 
-  const { animal, farmName, breed, parents, offspring, canEdit, canManageLifecycle, lifecycleEvents, hasImportedLifecycleStatus, breedingCycles, farmBulls, externalSires, canRecordHeat, canRecordService } = profile;
+  const { animal, farmName, breed, parents, offspring, canEdit, canManageLifecycle, lifecycleEvents, hasImportedLifecycleStatus, breedingCycles, farmBulls, externalSires, canRecordHeat, canRecordService, canRecordPregnancyCheck, canRecordCalving } = profile;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -342,6 +342,8 @@ async function AnimalProfile({ params }: { params: Promise<{ animalId: string }>
             externalSires={externalSires}
             canRecordHeat={canRecordHeat}
             canRecordService={canRecordService}
+            canRecordPregnancyCheck={canRecordPregnancyCheck}
+            canRecordCalving={canRecordCalving}
           />
         </div>
 

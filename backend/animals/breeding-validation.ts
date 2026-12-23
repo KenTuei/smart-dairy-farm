@@ -43,8 +43,53 @@ export const breedingServiceSchema = z.object({
   }
 });
 
+export const pregnancyCheckSchema = z.object({
+  animalId: z.uuid("Choose a valid animal."),
+  breedingCycleId: z.uuid("Choose a valid breeding cycle."),
+  checkedAt: timestamp,
+  outcome: z.enum(["PREGNANT", "NOT_PREGNANT", "INCONCLUSIVE"]),
+  method: z.preprocess((value) => value === "" ? undefined : value, z.enum(["RECTAL_PALPATION", "ULTRASOUND", "OTHER"]).optional()),
+  estimatedFromServiceId: optionalUuid,
+  estimatedCalvingDate: z.preprocess((value) => value === "" ? undefined : value, z.iso.date().optional()),
+  examinerName: serviceText(200),
+  notes: serviceText(2000),
+}).strict().superRefine((value, context) => {
+  const hasEstimate = Boolean(value.estimatedFromServiceId || value.estimatedCalvingDate);
+  if (value.outcome !== "PREGNANT" && hasEstimate) {
+    context.addIssue({ code: "custom", path: ["outcome"], message: "Only a pregnant result can include an estimated calving date." });
+  }
+  if (value.estimatedFromServiceId && value.estimatedCalvingDate) {
+    context.addIssue({ code: "custom", path: ["estimatedCalvingDate"], message: "Choose a service-based estimate or a manual date, not both." });
+  }
+});
+
+const calfBirthSchema = z.object({
+  sex: z.preprocess((value) => value === "" ? undefined : value, z.enum(["FEMALE", "MALE"]).optional()),
+  outcome: z.enum(["LIVE", "STILLBORN", "DIED_AFTER_BIRTH", "UNKNOWN"]),
+  sireServiceId: optionalUuid,
+  notes: serviceText(2000),
+}).strict();
+
+export const calvingRecordSchema = z.object({
+  animalId: z.uuid("Choose a valid animal."),
+  breedingCycleId: z.uuid("Choose a valid breeding cycle."),
+  calvedAt: timestamp,
+  outcome: z.enum(["NORMAL", "ASSISTED", "DYSTOCIA", "ABORTION", "OTHER"]),
+  notes: serviceText(2000),
+  calves: z.preprocess((value) => {
+    if (typeof value !== "string") return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }, z.array(calfBirthSchema).max(10, "Record no more than 10 calves for one calving.")),
+}).strict();
+
 export type HeatRecordInput = z.infer<typeof heatRecordSchema>;
 export type BreedingServiceInput = z.infer<typeof breedingServiceSchema>;
+export type PregnancyCheckInput = z.infer<typeof pregnancyCheckSchema>;
+export type CalvingRecordInput = z.infer<typeof calvingRecordSchema>;
 
 export function getNairobiDateTimeLocal(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -79,4 +124,10 @@ export function timestampIsNotFuture(value: string, now: Date = new Date()): boo
 
 export function toBreedingDate(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
+}
+
+export function estimateCalvingDateFromService(serviceAt: Date): Date {
+  const estimate = toBreedingDate(getNairobiCalendarDate(serviceAt));
+  estimate.setUTCDate(estimate.getUTCDate() + 283);
+  return estimate;
 }

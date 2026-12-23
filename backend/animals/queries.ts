@@ -178,6 +178,37 @@ export async function getBreedManagementData() {
   }
 }
 
+export async function getExternalSireManagementData() {
+  const access = await authorizeFarmPermission("breeding.externalSires.manage");
+  if (!access.authorized) {
+    if (access.reason === "anonymous") return { status: "anonymous" as const };
+    if (access.reason === "farm-missing") return { status: "missing" as const };
+    if (access.reason === "farm-multiple") return { status: "multiple" as const };
+    if (access.reason === "unavailable") return { status: "error" as const };
+    return { status: "forbidden" as const };
+  }
+  try {
+    const externalSires = await prisma.externalSire.findMany({
+      where: { farmId: access.context.farm.id },
+      orderBy: [{ isActive: "desc" }, { name: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        sireType: true,
+        externalCode: true,
+        breedName: true,
+        notes: true,
+        isActive: true,
+        deactivatedAt: true,
+        createdAt: true,
+      },
+    });
+    return { status: "ready" as const, farmName: access.context.farm.name, externalSires };
+  } catch {
+    return { status: "error" as const };
+  }
+}
+
 export async function getAnimalProfileData(animalId: string) {
   const access = await authorizeFarmPermission("animals.read");
   if (!access.authorized) {
@@ -280,6 +311,52 @@ export async function getAnimalProfileData(animalId: string) {
           farmBull: { select: { id: true, animalCode: true, name: true } },
           externalSire: { select: { id: true, name: true, externalCode: true, sireType: true } },
           recordedBy: { select: { fullName: true } },
+        },
+      },
+      pregnancyChecks: {
+        where: { deletedAt: null },
+        orderBy: [{ checkedAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          checkedAt: true,
+          outcome: true,
+          method: true,
+          estimatedCalvingDate: true,
+          estimatedFromServiceId: true,
+          examinerName: true,
+          notes: true,
+          recordedBy: { select: { fullName: true } },
+        },
+      },
+      calvingRecord: {
+        select: {
+          id: true,
+          pregnancyCheckId: true,
+          calvedAt: true,
+          outcome: true,
+          notes: true,
+          recordedBy: { select: { fullName: true } },
+          calves: {
+            where: { deletedAt: null },
+            orderBy: { birthOrder: "asc" },
+            select: {
+              id: true,
+              birthOrder: true,
+              sex: true,
+              outcome: true,
+              notes: true,
+              sireService: {
+                select: {
+                  id: true,
+                  serviceAt: true,
+                  method: true,
+                  farmBull: { select: { animalCode: true, name: true } },
+                  externalSire: { select: { name: true } },
+                },
+              },
+              registeredAnimal: { select: { id: true, animalCode: true, name: true } },
+            },
+          },
         },
       },
     },
@@ -406,6 +483,14 @@ export async function getAnimalProfileData(animalId: string) {
       && hasFarmPermission(access.context.role, "breeding.records.create"),
     canRecordService: animal.sex === "FEMALE" && animal.status === "ACTIVE"
       && breedingCycles.some((cycle) => cycle.status === "OPEN")
+      && hasFarmPermission(access.context.role, "breeding.records.create"),
+    canRecordPregnancyCheck: animal.sex === "FEMALE" && animal.status === "ACTIVE"
+      && breedingCycles.some((cycle) => ["OPEN", "PREGNANT"].includes(cycle.status)
+        && cycle.services.length > 0 && !cycle.calvingRecord)
+      && hasFarmPermission(access.context.role, "breeding.records.create"),
+    canRecordCalving: animal.sex === "FEMALE" && animal.status === "ACTIVE"
+      && breedingCycles.some((cycle) => cycle.status === "PREGNANT" && !cycle.calvingRecord
+        && cycle.pregnancyChecks.filter((check) => check.outcome !== "INCONCLUSIVE").at(-1)?.outcome === "PREGNANT")
       && hasFarmPermission(access.context.role, "breeding.records.create"),
   };
 }

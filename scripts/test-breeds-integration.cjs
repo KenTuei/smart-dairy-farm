@@ -1,4 +1,5 @@
 /* Dedicated real-PostgreSQL breed integration test. Never execute without its DB identity guard. */
+/* eslint-disable @typescript-eslint/no-require-imports -- This harness is CommonJS. */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
